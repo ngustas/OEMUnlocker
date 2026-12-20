@@ -309,6 +309,53 @@ def _wlc_items(path):
     return int.from_bytes(d[i + 2:i + 6], "big")
 
 
+# DS1 page full screen (mod.ds1_fullscreen): the MMI browser draws the DS1 page in the window its browser_dsi0.cfg sets
+# (K3341 AU_NAR: 771x367 at 29,56). The earlier private package set that window to 800x480 at 0,0; the public builder
+# never got that step, so the page showed inset (user's S6, 2026-12-20). The file is made from THIS train's own stock
+# cfg with only the four window lines changed; the installer backs the stock file up and uninstall puts it back.
+BROWSER_CFGS = "/mnt/app/eso/browser/configs"
+BROWSER_REGION = {"US": "AU_NAR"}          # train region -> browser config folder (only the one seen on a car so far)
+FULLSCREEN_WINDOW = (("windowWidth", 800), ("windowHeight", 480), ("windowPositionX", 0), ("windowPositionY", 0))
+
+
+def ds1_fullscreen_changes(prof, status):
+    """-> (plan changes, [(pseudo change, reason)]) for the full-screen browser window of the DS1 page."""
+    train = prof["train"]
+    what = {"id": "ds1-fullscreen", "title": "DS1 page full screen (browser window 800x480)", "kind": "file"}
+    m = re.match(r"^MHI2_([A-Z]{2})_", train)
+    folder = BROWSER_REGION.get(m.group(1)) if m else None
+    if not folder:
+        return [], [(what, "no known browser config folder for train %s (only US trains so far)" % train)]
+    rel = "%s/%s/browser_dsi0.cfg" % (BROWSER_CFGS, folder)
+    stock = os.path.join(paths.FIRMWARE, train, "unit", *rel.strip("/").split("/"))
+    try:
+        with open(stock, "rb") as f:
+            text = f.read().decode("latin-1")
+    except OSError:
+        return [], [(what, "this train's firmware has no %s" % rel)]
+    for key, val in FULLSCREEN_WINDOW:
+        text, n = re.subn(r"(?m)^(%s[ \t]*=[ \t]*)\d+" % key, r"\g<1>%d" % val, text)
+        if n != 1:
+            return [], [(what, "%s: expected one '%s = ...' line, found %d" % (rel, key, n))]
+    name = "oemu-browser_dsi0_%s_%s.cfg" % (train, folder)
+    out_dir = os.path.join(paths.CACHE, "gen")
+    os.makedirs(out_dir, exist_ok=True)
+    dest = os.path.join(out_dir, name)
+    data = text.encode("latin-1")
+    try:
+        with open(dest, "rb") as f:
+            same = f.read() == data
+    except OSError:
+        same = False
+    if not same:
+        with open(dest, "wb") as f:
+            f.write(data)
+    ART[name] = dest
+    st = hw.lookup(status, ["mod.ds1_fullscreen"])["status"]
+    return [{"id": what["id"], "title": what["title"], "kind": "file", "mod": "ds1_app", "hw_status": st,
+             "inputs": {"file": "assets/" + name, "target": rel, "mode": "644"}}], []
+
+
 def menu_tile_changes(prof, status):
     """-> (plan changes, [(pseudo change, reason)]) for the DS1 MENU tile of this car (launch_mode app)."""
     out, skipped = [], []
@@ -577,6 +624,10 @@ def translate(prof, app_changes, stock_texts, fw_dir, hmi_dir=None):
             out.append({"id": "ds1-page", "title": "DS1 page (latest, as a unit file)", "kind": "file", "mod": "ds1_app",
                         "hw_status": _worst([s for _, s in d1]),
                         "inputs": {"file": "assets/oemu-ds1ui.html", "target": DS1_PAGE_TARGET, "mode": "644"}})
+        if d1:                                            # the page fills the screen only in an 800x480 browser window
+            more, why_not = ds1_fullscreen_changes(prof, status)
+            out += more
+            skipped += why_not
         tile = [c for c in rc if c["kind"] == "ds1_app" and (c.get("inputs") or {}).get("launch") != "button"]
         if tile:
             more, why_not = menu_tile_changes(prof, status)
