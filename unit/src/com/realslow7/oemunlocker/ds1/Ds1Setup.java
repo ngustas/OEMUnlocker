@@ -139,6 +139,7 @@ public final class Ds1Setup {
 
     public static String statusText() {
         Ds1 d = Ds1.instance;
+        if (d != null && d.hotspot()) return "Car hotspot mode - DS1 " + Ds1Live.status;   // 2026-12-20: nothing to join here
         if (d == null || !d.ready()) return "Wi-Fi not ready";
         if (!d.wifiOn()) return "Wi-Fi off - press to switch on";     // 2026-11-30 (S6 log: the radio was off, nothing said how)
         if (d.connected != null) return "Connected: " + d.connected;
@@ -242,7 +243,7 @@ public final class Ds1Setup {
             while (shown) {
                 Ds1 d = Ds1.instance;
                 long now = System.currentTimeMillis();
-                if (d != null && d.ready() && d.wifiOn() && d.connected == null && !d.searching && now - searchedAt > 20000) {
+                if (d != null && !d.hotspot() && d.ready() && d.wifiOn() && d.connected == null && !d.searching && now - searchedAt > 20000) {
                     searchedAt = now;
                     d.search();
                 }
