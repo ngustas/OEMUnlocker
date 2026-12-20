@@ -242,10 +242,10 @@ undo_all()
         done < "$IDX"
     fi
     for U_E in $REV; do
-        U_K=${U_E%%|*}
-        U_R=${U_E#*|}
-        U_P=${U_R%%|*}
-        U_S=${U_R#*|}
+        U_K=${U_E%%"|"*}
+        U_R=${U_E#*"|"}
+        U_P=${U_R%%"|"*}
+        U_S=${U_R#*"|"}
         if [ "$U_K" != DIR ]; then
             if ! restore_entry "$U_K" "$U_P" "$U_S"; then
                 log "UNDO ERROR: $ERR"
@@ -254,9 +254,9 @@ undo_all()
         fi
     done
     for U_E in $REV; do
-        U_K=${U_E%%|*}
-        U_R=${U_E#*|}
-        U_P=${U_R%%|*}
+        U_K=${U_E%%"|"*}
+        U_R=${U_E#*"|"}
+        U_P=${U_R%%"|"*}
         if [ "$U_K" = DIR ]; then
             if [ -d "$R$U_P" ]; then
                 if rmd "$R$U_P"; then
@@ -292,7 +292,7 @@ addon_undo()
         PV=`$AWK 'BEGIN { FS = "\t" } { print $1 "|" $2 "|" $3 }' "$PIDX"`
     fi
     for U_E in $PV; do
-        U_K=${U_E%%|*}; U_R=${U_E#*|}; U_P=${U_R%%|*}; U_S=${U_R#*|}
+        U_K=${U_E%%"|"*}; U_R=${U_E#*"|"}; U_P=${U_R%%"|"*}; U_S=${U_R#*"|"}
         rm -f "$R$U_P.oemu_tmp"
         if [ "$U_K" = PREV ]; then
             if [ ! -f "$AP$U_P" ]; then
@@ -325,7 +325,7 @@ addon_undo()
     for U_E in $TL; do REV="$U_E $REV"; done
     DROPF=
     for U_E in $REV; do
-        U_K=${U_E%%|*}; U_R=${U_E#*|}; U_P=${U_R%%|*}; U_S=${U_R#*|}
+        U_K=${U_E%%"|"*}; U_R=${U_E#*"|"}; U_P=${U_R%%"|"*}; U_S=${U_R#*"|"}
         if [ "$U_K" != DIR ]; then
             if restore_entry "$U_K" "$U_P" "$U_S"; then
                 if [ "$U_K" = FILE ]; then DROPF="$DROPF $U_P"; fi
@@ -337,7 +337,7 @@ addon_undo()
     done
     KEEPD=
     for U_E in $REV; do
-        U_K=${U_E%%|*}; U_R=${U_E#*|}; U_P=${U_R%%|*}
+        U_K=${U_E%%"|"*}; U_R=${U_E#*"|"}; U_P=${U_R%%"|"*}
         if [ "$U_K" = DIR ]; then
             if [ -d "$R$U_P" ]; then
                 if rmd "$R$U_P"; then
@@ -356,7 +356,7 @@ addon_undo()
             log "UNDO ERROR: cannot write backup.idx"; rm -f "$IDX.oemu_tmp"; return 1
         fi
         for U_E in $KEEPD; do
-            U_K=${U_E%%|*}; U_R=${U_E#*|}; U_P=${U_R%%|*}; U_S=${U_R#*|}
+            U_K=${U_E%%"|"*}; U_R=${U_E#*"|"}; U_P=${U_R%%"|"*}; U_S=${U_R#*"|"}
             if ! echo "$U_K$TAB$U_P$TAB$U_S" >> "$IDX.oemu_tmp"; then
                 log "UNDO ERROR: cannot write backup.idx"; rm -f "$IDX.oemu_tmp"; return 1
             fi
@@ -554,12 +554,12 @@ load_plan()
 
 split_op()
 {
-    O_OP=${1%%|*}
-    O_R=${1#*|}
-    O_1=${O_R%%|*}; O_R=${O_R#*|}
-    O_2=${O_R%%|*}; O_R=${O_R#*|}
-    O_3=${O_R%%|*}; O_R=${O_R#*|}
-    O_4=${O_R%%|*}
+    O_OP=${1%%"|"*}
+    O_R=${1#*"|"}
+    O_1=${O_R%%"|"*}; O_R=${O_R#*"|"}
+    O_2=${O_R%%"|"*}; O_R=${O_R#*"|"}
+    O_3=${O_R%%"|"*}; O_R=${O_R#*"|"}
+    O_4=${O_R%%"|"*}
 }
 
 read_train()
@@ -596,6 +596,18 @@ preflight()
     TRAIN_OK=`$AWK -v u="$U_TRAIN" -v p="$P_TRAIN" 'BEGIN { U = toupper(u); P = toupper(p); if (U == P || substr(U, 1, length(P) + 1) == P "_") print "1"; else print "0" }'`
     if [ "$TRAIN_OK" != "1" ]; then ERR="card is for $P_TRAIN, this unit is $U_TRAIN"; return 1; fi
     if [ -f "$JR" ]; then log "journal found: the last run was interrupted, it is undone first"; fi
+    # the shell must split every operation (PD KSH 5.2.14 on MHI2 split nothing with an unquoted | in ${x%%|*}
+    # and the install then did nothing and still said OK): refuse instead of a silent empty run
+    if [ -z "$OPS" ]; then ERR="plan.txt has no operations"; return 1; fi
+    G_N=0
+    for O_E in $OPS; do
+        split_op "$O_E"
+        case "$O_OP" in
+            ''|*"|"*) ERR="this unit's shell cannot split the plan operations (got '$O_OP' from '$O_E')"; return 1 ;;
+        esac
+        G_N=`expr $G_N + 1`
+    done
+    log "plan operations: $G_N"
     NEED_K=8192
     MAXPUT=0
     for O_E in $OPS; do
@@ -677,7 +689,7 @@ reconcile()
     DROPPED=" "
     DROPF=
     for C_E in $ALL; do
-        C_K=${C_E%%|*}; C_R=${C_E#*|}; C_P=${C_R%%|*}; C_S=${C_R#*|}
+        C_K=${C_E%%"|"*}; C_R=${C_E#*"|"}; C_P=${C_R%%"|"*}; C_S=${C_R#*"|"}
         if [ "$C_K" != DIR ]; then
             case "$TARGETS" in
                 *" $C_P "*) ;;
@@ -692,7 +704,7 @@ reconcile()
     REV=
     for C_E in $ALL; do REV="$C_E $REV"; done
     for C_E in $REV; do
-        C_K=${C_E%%|*}; C_R=${C_E#*|}; C_P=${C_R%%|*}
+        C_K=${C_E%%"|"*}; C_R=${C_E#*"|"}; C_P=${C_R%%"|"*}
         if [ "$C_K" = DIR ]; then
             if [ ! -d "$R$C_P" ]; then
                 DROPPED="$DROPPED$C_P "
@@ -707,7 +719,7 @@ reconcile()
     rm -f "$IDX.oemu_tmp"
     if ! true > "$IDX.oemu_tmp"; then ERR="cannot write backup.idx"; return 1; fi
     for C_E in $ALL; do
-        C_K=${C_E%%|*}; C_R=${C_E#*|}; C_P=${C_R%%|*}; C_S=${C_R#*|}
+        C_K=${C_E%%"|"*}; C_R=${C_E#*"|"}; C_P=${C_R%%"|"*}; C_S=${C_R#*"|"}
         case "$DROPPED" in
             *" $C_P "*) ;;
             *)
