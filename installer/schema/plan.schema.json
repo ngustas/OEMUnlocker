@@ -97,7 +97,7 @@
     "in_carlook": {
       "description": "content.kzb patch recipe; all carlook changes merge into ONE patched content.kzb",
       "type": "object", "additionalProperties": false, "required": ["recipe"],
-      "properties": { "recipe": { "enum": ["angle", "paint", "caliper", "material_colour", "kzb_png", "menu", "kzb_set"] },
+      "properties": { "recipe": { "enum": ["angle", "paint", "caliper", "material_colour", "kzb_png", "menu", "kzb_set", "sets", "model", "rims"] },
                       "params": { "type": "object", "description": "per recipe, integers only: builder/payloads/KINDS.md" } }
     },
     "in_jar": {
