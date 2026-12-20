@@ -77,10 +77,17 @@ function form(m) {
       <div class="form-grid"><span>Launch from</span><select data-f="launch">
       <option value="app" ${v.launch !== 'button' ? 'selected' : ''}>MENU tile with the DS logo (default)</option>
       <option value="button" ${v.launch === 'button' ? 'selected' : ''}>Bottom-left button (broken on car)</option></select>
+      <span>Wi-Fi</span><select data-f="wifi_mode">
+      <option value="join" ${v.wifi_mode !== 'hotspot' ? 'selected' : ''}>MMI joins the DS1's Wi-Fi</option>
+      <option value="hotspot" ${v.wifi_mode === 'hotspot' ? 'selected' : ''}>DS1 joins the car's hotspot (recommended)</option></select>
       <span>DS1 Wi-Fi name</span><input data-f="ssid" value="${esc(v.ssid || '')}" placeholder="the DS1's own hotspot (SSID)">
-      <span>DS1 Wi-Fi password</span><input data-f="password" type="password" value="${esc(v.password || '')}"></div>
-      <p class="hint">The DS1 needs its hotspot name and password on the card to join (joining from the MMI makes the DS1 restart).
-      They go ONLY onto the card you export for your own car.</p>
+      <span>DS1 Wi-Fi password</span><input data-f="password" type="password" value="${esc(v.password || '')}">
+      <span>DS1 MAC (optional)</span><input data-f="ds1_mac" value="${esc(v.ds1_mac || '')}" placeholder="e.g. 24:6f:28:xx:xx:xx (hotspot mode)"></div>
+      <p class="hint"><b>Car's hotspot:</b> set the DS1 to join the MMI's own hotspot (its name and password are in the MMI's
+      Wi-Fi hotspot settings). OEMUnlocker then never changes the MMI's Wi-Fi and finds the DS1 in the hotspot's address list
+      by its MAC, or by any Espressif MAC (the DS1's chip) when none is given. The DS1 Wi-Fi name and password are not used.</p>
+      <p class="hint"><b>DS1's Wi-Fi:</b> the DS1 needs its hotspot name and password on the card to join (joining from the MMI
+      makes the DS1 restart; the MMI's own hotspot is off while it is joined). They go ONLY onto the card you export for your own car.</p>
       <p class="hint">MENU tile: takes the Audi connect place and puts the DS logo on it (System pictures 8702-8704 are shared
       with Audi connect, so its globe shows the DS logo too).${p.audi_connect ? '' : ' Your car has no Audi connect: OEMUnlocker adds the MENU label-position fix (8-place .wlc layouts over the 7-place ones) to the card automatically. The DS1 app works; the label fix is built, not yet tested on a car.'}</p>
       <p><button class="primary" data-save="ds1_app">${c ? 'Update' : 'Add to plan'}</button> ${c ? '<button data-del="ds1_app">Remove</button>' : ''}</p>`;

@@ -235,6 +235,10 @@ public final class Ds1Live {
 
     // ------------------------------------------------------------------ connection
     public static String host() {
+        if (Ds1.instance != null && Ds1.instance.hotspot() && Ds1.instance.hostAuto) {   // 2026-12-20: from the DHCP leases
+            String h = Ds1Hotspot.find();
+            return h != null ? h : "192.168.4.1";               // never null (callers open sockets with it); unreachable here
+        }
         String u = Ds1.instance == null ? "http://192.168.4.1" : Ds1.instance.url;
         int s = u.indexOf("://");
         if (s >= 0) u = u.substring(s + 3);
@@ -276,6 +280,7 @@ public final class Ds1Live {
         String p;
         if (layout != null && lastData > 0 && now - lastData < 3000) p = "live";
         else if (d == null || !d.ready()) p = "starting";
+        else if (d.hotspot()) p = "linked".equals(linkStep) && socket != null ? "waiting for data" : d.hostAuto && Ds1Hotspot.found() == null ? "joining" : "connecting";
         else if (d.rf == 0) p = "radio off";
         else if ("linked".equals(linkStep) && socket != null) p = "waiting for data";
         else if (d.connected == null) p = d.searching ? "searching" : d.droppedAt > 0 ? "lost" : "joining";
@@ -351,6 +356,29 @@ public final class Ds1Live {
                 try {                                                   // v75: no error ends the thread silently
                 beat("loop");
                 Ds1 d = Ds1.instance;
+                if (d != null && d.hotspot()) {                         // 2026-12-20: the DS1 is on the car's hotspot
+                    tries = 0;
+                    String h = d.hostAuto ? Ds1Hotspot.find() : host();
+                    if (h == null) {
+                        status = "DS1 not on the car's hotspot yet (no DS1 in the DHCP leases)";
+                        beat("waiting for the DS1 on the hotspot");
+                        housekeeping();
+                        Thread.sleep(2000);
+                        continue;
+                    }
+                    if (holding()) { status = "link held (LINK_HOLD_S test)"; beat("link hold"); housekeeping(); Thread.sleep(500); continue; }
+                    try { beat("session"); session(g); }
+                    catch (Throwable t) {
+                        if (!alive(g)) break;
+                        status = "DS1 at " + h + " not answering (" + reason(t) + "), trying again...";
+                        failed(t);
+                        if (probes++ < 3 || probes % 20 == 0) Ds1.log("live (hotspot): " + h + ": " + reason(t));
+                        Ds1Hotspot.forget();                        // look the address up again (new DHCP lease)
+                    }
+                    socket = null;
+                    if (alive(g)) Thread.sleep(2000);
+                    continue;
+                }
                 if (d != null && d.connected == null && d.rf == 0) {   // Wi-Fi switched off on the panel: leave it off
                     status = "Wi-Fi is off (Dyno Spectrum > Wi-Fi)";
                     housekeeping();

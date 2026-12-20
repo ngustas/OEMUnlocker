@@ -39,6 +39,14 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
     // config
     public String ssid = "", key = "", url = "http://192.168.4.1";
     public boolean auto = true;
+    /** 2026-12-20 hotspot mode (WIFI_MODE=hotspot): the DS1 joins the MMI's OWN hotspot as a client (set up on the DS1).
+     *  The runtime then never searches, joins, switches the Wi-Fi role or turns the radio on/off: the MMI's Wi-Fi client
+     *  is unreliable and switching the role turns the car's hotspot off (S6 2026-12-20: no network could be joined).
+     *  HOST=auto (or no HOST) finds the DS1 in the hotspot's DHCP leases (DS1_MAC first, else an Espressif MAC prefix). */
+    public String wifiMode = "join";
+    public boolean hostAuto;
+    public String ds1Mac = "";
+    public boolean hotspot() { return "hotspot".equals(wifiMode); }
     /** v22: "manual" = open the page through the stock owner's manual browser screen (Car event 132; that screen shows the
      *  browser window), then load url; "direct" = v21 (browser calls only, the window never showed on the car) */
     public String browserMode = "ui";
@@ -121,9 +129,14 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
         key = Conf.get(p, "PASSWORD", "").trim();
         String host = Conf.get(p, "HOST", "").trim();
         int port = Conf.num(p, "PORT", 80);
-        if (host.length() > 0) url = "http://" + host + (port == 80 ? "" : ":" + port);
+        wifiMode = Conf.get(p, "WIFI_MODE", "join").trim().toLowerCase();
+        ds1Mac = Conf.get(p, "DS1_MAC", "").trim().toLowerCase();
+        hostAuto = "auto".equalsIgnoreCase(host) || (hotspot() && host.length() == 0);
+        if (host.length() > 0 && !hostAuto) url = "http://" + host + (port == 80 ? "" : ":" + port);
         url = Conf.get(p, "URL", url).trim();
         auto = Conf.flag(p, "AUTO", true);
+        if (hotspot()) log("hotspot mode: the DS1 joins the car's hotspot; the MMI's Wi-Fi is never changed (DS1 address "
+                + (hostAuto ? "from the DHCP leases" + (ds1Mac.length() > 0 ? ", MAC " + ds1Mac : ", Espressif MAC") : url) + ")");
         security = Conf.num(p, "SECURITY", -1);
         roleClient = Conf.num(p, "ROLE_CLIENT", -1);
         browserInstance = Conf.num(p, "BROWSER_INSTANCE", 0);
@@ -160,6 +173,11 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
                 wlan.setNotification(this);
                 log("DSIWLAN found; listening. ROLE constants: client " + constant("ROLE_CLIENT") + ", ap " + constant("ROLE_AP")
                         + ", combined " + constant("ROLE_AP_CLIENT_COMBINED"));
+                if (hotspot()) {                                       // the DS1 is on the car's hotspot: no join at all
+                    log("hotspot mode: no auto-join, the Wi-Fi role and radio are left as the MMI has them");
+                    if (Ds1Live.always && !ownMode()) { log("always logging: DS1 link started (hotspot)"); Ds1Live.start(); }
+                    return s;
+                }
                 // auto-join at start if there is a hardcoded SSID OR any remembered network marked auto (v67)
                 if ((auto && ssid.length() > 0) || hasSavedAuto()) {
                     Thread t = new Thread(new Runnable() { public void run() {
@@ -190,6 +208,12 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
      *  role change restarts the Wi-Fi chip, the connect request sent right after it is lost. Now the requests go out
      *  only when needed, and next waits for the chip to report the client role (up to 8 s). */
     private void whenClient(final String what, final Runnable next) {
+        if (hotspot()) {                                          // never a role change / search / join in hotspot mode
+            searching = false;
+            lastResult = HOTSPOT_NOTE;
+            log(what + ": not done (hotspot mode: the DS1 joins the car's hotspot; the MMI's Wi-Fi is not changed)");
+            return;
+        }
         final int rc = clientRole();
         boolean rfOk = rf == 1, roleOk = rc == Integer.MIN_VALUE || role == rc;
         if (rfOk && roleOk) { next.run(); return; }
@@ -309,7 +333,8 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
     }
 
     /** v81: what the Setup MMI > Wi-Fi status line and the logs say when a locked network has no saved password */
-    public static final String PASSWORD_NEEDED = "password needed - enter it on the Dyno Spectrum page > Wi-Fi";
+    public static final String HOTSPOT_NOTE = "hotspot mode: the DS1 joins the car's hotspot (set on the DS1); the MMI's Wi-Fi is not changed";
+    public static final String PASSWORD_NEEDED ="password needed - enter it on the Dyno Spectrum page > Wi-Fi";
     /** v81 (S6 v80 log: a re-send 7 s into the join; the RS7's first join took 14 s): a join request is left alone for
      *  JOIN_WAIT_MS (no re-send from the join loop meanwhile); no "connected" report by then is logged with the likely
      *  reasons. The RS7 (v22, trusted list empty) joined a new DS1 with this same call, so no other DSIWLAN step is needed. */
@@ -343,6 +368,7 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
 
     public synchronized void disconnect() {
         keep = null;
+        if (hotspot()) { lastResult = HOTSPOT_NOTE; log("disconnect: not done (hotspot mode)"); return; }
         if (wlan == null || connected == null) return;
         try { wlan.requestDisconnectNetwork(connected, ""); log("wifi call: requestDisconnectNetwork(" + connected + ")" + since()); } catch (Throwable t) { log("disconnect: " + t); }
     }
@@ -475,6 +501,7 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
     /** Wi-Fi on / off (the radio). Unknown state counts as on. */
     public boolean wifiOn() { return rf != 0; }
     public synchronized void setWifi(boolean on) {
+        if (hotspot()) { lastResult = HOTSPOT_NOTE; log("Wi-Fi " + (on ? "on" : "off") + ": not done (hotspot mode)"); return; }
         if (wlan == null) { lastResult = "Wi-Fi service not ready"; return; }
         try {
             setWifiAt = System.currentTimeMillis();
@@ -656,6 +683,7 @@ public final class Ds1 implements DSIWLANListener, ServiceTrackerCustomizer {
 
     /** v24: Open DS1 page pressed (own browser screen): make sure the Wi-Fi is joining; the page loads when the screen is up */
     public void prepareBrowser() {
+        if (hotspot()) return;                                       // the DS1 is on the car's hotspot: nothing to join
         if (connected != null) return;
         if (joinPending()) return;                                   // v81: a join is under way: no re-send (it restarts the join)
         // v81: this only joins / searches. It never holds the page back: the gauge page is local (127.0.0.1) and loads at once.

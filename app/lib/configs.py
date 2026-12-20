@@ -39,6 +39,14 @@ def build(changes, car):
             # default "app" (2026-12-06): the MENU tile works with Audi connect and shows + works without it (the
             # plan then adds the twin MENU layouts, planner.menu_tile_changes); the bottom-left button is broken on car
             ds1["LAUNCH_MODE"] = "button" if inp.get("launch") == "button" else "app"
+            # 2026-12-20 hotspot mode: the DS1 joins the car's own hotspot (set on the DS1); the runtime never changes
+            # the MMI's Wi-Fi and finds the DS1 in the hotspot's DHCP leases (DS1_MAC first, else an Espressif MAC)
+            if inp.get("wifi_mode") == "hotspot":
+                ds1["WIFI_MODE"] = "hotspot"
+                ds1["HOST"] = "auto"
+                mac = _mac(inp.get("ds1_mac"))
+                if mac:
+                    ds1["DS1_MAC"] = mac
         elif k == "cockpit":
             feat["DS1_COCKPIT"] = "1"
             # CONFIG_FORMATS section 5: chosen in the export = gauges on (the DS1 page can switch them off, kept in
@@ -105,10 +113,18 @@ def wifi_of(changes):
     for c in changes:
         inp = c.get("inputs") or {}
         if c.get("kind") == "ds1_app" and c.get("checked", True):
+            if inp.get("wifi_mode") == "hotspot":          # the DS1 joins the car's hotspot: no DS1 Wi-Fi on the card
+                return None, None
             s = str(inp.get("ssid") or "").replace(chr(10), " ").strip() or None
             p = str(inp.get("password") or "").replace(chr(10), " ").strip() or None
             return s, p
     return None, None
+
+
+def _mac(v):
+    """'24:6F:28:AA:BB:CC' / '24-6f-28-aa-bb-cc' -> '24:6f:28:aa:bb:cc'; anything else -> None"""
+    v = str(v or "").strip().lower().replace("-", ":")
+    return v if re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", v) else None
 
 
 def _kv(d):

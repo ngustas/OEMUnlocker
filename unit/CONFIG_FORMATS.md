@@ -114,6 +114,9 @@ app for their own build. Networks joined on the car are kept in `state/ds1_netwo
 | `AUTO` | flag | on | join the DS1 automatically when seen |
 | `ROLE_CLIENT` | flag | as old | the unit's Wi-Fi acts as a client |
 | `HOST` / `PORT` / `URL` | text / number / text | DS1 defaults | DS1 address, HTTP port, page URL |
+| `WIFI_MODE` | `join` / `hotspot` | `join` | 2026-12-20: `hotspot` = the DS1 joins the MMI's own hotspot (set on the DS1); the runtime never searches, joins, switches the Wi-Fi role or the radio (Setup MMI > Wi-Fi says so) |
+| `HOST=auto` | text | (hotspot: auto) | find the DS1 in the hotspot's DHCP leases (`/ramdisk/dnsmasq.leases`): `DS1_MAC` first, else the newest Espressif MAC (34:94:54, 24:6f:28, ...) |
+| `DS1_MAC` | `xx:xx:xx:xx:xx:xx` | empty | the DS1's Wi-Fi client MAC, for `HOST=auto` |
 | `SEARCH` | flag | as old | search for the DS1 if HOST does not answer |
 | `LINK_HOLD_S` | number | as old | seconds the link is held after the page closes |
 | `BROWSER_INSTANCE` / `BROWSER_MODE` | number / text | as old | stock browser instance used for the page |
