@@ -49,7 +49,8 @@ PROFILE_KEYS = ["vin", "train", "mu", "model", "year", "body", "audi_connect", "
 # kinds the app knows; anything else is refused (installer/PLAN_OPS.md may add more later)
 KINDS = {"text", "picture", "page_add", "button_add", "carlook", "touchpad", "star_button", "ds1_app", "cockpit",
          "startup", "rsmode_name", "fec", "green_menu", "gauge_design",   # gauge_design: Cockpit tab (no card recipe)
-         "ds1_units", "cockpit_timers", "carlook_setup"}                  # v109 public port
+         "ds1_units", "cockpit_timers", "carlook_setup",                  # v109 public port
+         "cluster_screen"}                                               # Cluster screen mod (planner expands it)
 VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,40}$")
 
