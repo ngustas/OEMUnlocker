@@ -1091,15 +1091,15 @@
   var CK_GEO = ['cx','cy','r','w','a0','a1','lo','hi'];
   var CK_LIM = { cx:[-2000,2800], cy:[-2000,2500], r:[10,2000], w:[2,60], a0:[-360,360], a1:[-360,360], lo:[-1000,9000], hi:[-1000,9000], full:[0.2,5], tk:[0,5000], seg:[2,60],
                  nx:[-200,1000], ny:[-200,700], lx:[-200,1000], ly:[-200,700], x:[0,800], y:[0,480] };
-  var CK_TACH = [-101,354,258], CK_SPEEDO = [980,360,344], CK_TOP = 97, CK_BOT = 384,   /* the visible display: rev counter rim v47 (photo), speedo screen edge v50 (photo), tab bar / bottom bar v43-v44 */
+  var CK_TACH = [-128,369,297], CK_SPEEDO = [915,365,288], CK_TOP = 97, CK_BOT = 384,   /* the visible display: rev counter rim v47 (photo), speedo screen edge v50 (photo), tab bar / bottom bar v43-v44 */
   LCOL = 240, RCOL = 554, HOLD = 5000;
   function ckNum(k, v, intish){ v = +v; if (isNaN(v)) return null; var l = CK_LIM[k] || [-9999, 9999]; v = clamp(v, l[0], l[1]); return intish ? Math.round(v) : Math.round(v * 100) / 100; }
   function ckDefReads(){ return [{key:'iat',x:LCOL,y:188,size:2,col:'',lab:'AIT',al:1},{key:'eth',x:LCOL,y:270,size:2,col:'',lab:'ETHANOL',al:1},{key:'lam',x:LCOL,y:352,size:2,col:'',lab:'LAMBDA',al:1},
     {key:'tq',x:RCOL,y:188,size:2,col:'',lab:'',al:1},{key:'knk',x:RCOL,y:270,size:2,col:'',lab:'KNOCK',al:1},{key:'gg',x:RCOL,y:352,size:2,col:'',lab:'G',al:1}]; }
   function freshCockpit(){ return {
-    boost:{ g:[-101,354,285,10,94.4,31.9,-10,30], key:'boost', style:'arc', col:'', tk:10, seg:15, num:1, nx:112, ny:136, na:0, lab:'', lx:208, ly:380, la:0 },
-    power:{ g:[980,360,355,10,-92.6,-45.7,0,800], key:'hp', style:'arc', col:'', tk:100, seg:15, num:1, nx:690, ny:136, na:2, lab:'', lx:600, ly:380, la:2 },
-    centre:{ cx:400, cy:220, r:96, full:1.5, key:'gs', style:'gmeter', col:'', lo:null, hi:null, lab:'' },
+    boost:{ g:[-128,369,308,10,91.4,33.5,-10,30], key:'boost', style:'arc', col:'', tk:10, seg:15, num:1, nx:112, ny:136, na:0, lab:'', lx:205, ly:380, la:0 },
+    power:{ g:[915,365,299,10,-92.1,-32.2,0,800], key:'hp', style:'arc', col:'', tk:100, seg:15, num:1, nx:688, ny:136, na:2, lab:'', lx:587, ly:380, la:2 },
+    centre:{ cx:400, cy:203, r:84, full:1.5, key:'gs', style:'gmeter', col:'', lo:null, hi:null, lab:'' },
     reads:null }; }
   function ckReads(ck){ return ck.reads || ckDefReads(); }
   function ckEnc(s){ return ckLabClean(s).replace(/ /g, '_'); }
@@ -1225,7 +1225,7 @@
     ckReads(ck).forEach(function(r, i){ var val = v[r.key]; if (r.key == 'knk') val = Math.abs(val); if (holds(r.key)) val = hold('r' + i, val);
       var fs = r.size == 1 ? 16 : r.size == 3 ? 34 : 23, ly = r.y - (r.size == 1 ? 20 : r.size == 3 ? 38 : 28);
       txt(14, r.lab || ckAutoLabel(r.key), r.x, ly, '#9a9da3', r.al); txt(fs, ckValText(r.key, val), r.x, r.y, r.col ? '#' + r.col : '#f2f2f2', r.al); });
-    txt(16, 'Dynamic', 400, 334, '#e6201c', 1);
+    txt(16, 'Dynamic', 400, 318, '#e6201c', 1);
     if (mask) {                                                   // only the usable display stays black (the rest = the page panel)
       var PANEL = '#141619', EDGE = '#3a3f47';
       c.save(); c.fillStyle = PANEL; c.beginPath(); c.rect(0, 0, 800, CK_TOP); c.rect(0, CK_BOT, 800, 480 - CK_BOT); c.fill();

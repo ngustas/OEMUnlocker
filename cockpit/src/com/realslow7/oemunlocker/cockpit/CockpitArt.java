@@ -42,7 +42,7 @@ public final class CockpitArt {
     public void setStyle(Style s) { st = s == null ? builtin(STOCK) : s; relayout(layoutText); }
     /** the status line (cockpit.txt status=0|1) and where its text centre / baseline sits */
     boolean status = true; int sx = SX, sy = SY;
-    static final int SX = 400, SY = 362;
+    static final int SX = 400, SY = 336;                 // above the cluster's road-name box (rows 352..395)
 
     // ---------------------------------------------------------------- the readings it knows (the DS1 page's SIDE)
     /** key, short name, US unit, metric unit, decimals, lo, hi (US), conversion to US: 0 none, 1 temp, 2 bar->psi,
@@ -362,12 +362,15 @@ public final class CockpitArt {
         boolean gap(float fr) { if (style != BARS || seg < 2) return false; double s = fr * seg, p = (s - Math.floor(s)) * pxPerFrac / seg; return p < 2.5 || fr >= 0.999f; }
     }
 
-    /* fitted from photos of the car: what of the 800 x 480 picture shows on the RS7 cockpit's NAV window
-       (y 97 .. 384, the real tachometer and speedometer bezels on the sides). */
-    static final int[] TACH = { -408, 409, 577 }, SPEEDO = { 1318, 426, 687 };
+    /* what of the 800 x 480 picture shows on the cockpit's NAV window: rows 97 .. 384, less the physical tachometer
+       and speedometer rings in front of the screen. Their visible edges on the S6 C7.5 cluster, fitted on a photo of
+       a black-on-white picture from the driver's seat (FINDINGS 12): tachometer centre (-128, 369) r 297, speedometer
+       (915, 365) r 288. The side arcs are concentric with them, 6 px in from the edge, ends at rows 112 and 376. */
     static final int LCOL = 240, RCOL = 554;
+    static final int MODE_Y = 318;                       // the drive select mode (baseline), between the G meter's rim and
+                                                         // the status line: clear of both with a face and chrome rim
     static final long HOLD_MS = 5000;                     // peaks (arcs, hp, torque) hang 5 s
-    static final int GX = 400, GY = 220, GR = 96;          // the G meter: centre, radius = 1.5 g
+    static final int GX = 400, GY = 203, GR = 84;          // the G meter: centre, radius = 1.5 g
     static final double G_FULL = 1.5;
 
     /** a reading between the arcs */
@@ -383,8 +386,8 @@ public final class CockpitArt {
      *  switching from a customised preset back to the built-in default really resets. A null or empty layout =
      *  defaults. Marks the background to be rebuilt on the next frame. */
     public void relayout(String layout) {
-        double[] bo = { -101, 354, 285, 10, 94.4, 31.9, -10, 30 };
-        double[] po = { 980, 360, 355, 10, -92.6, -45.7, 0, 800 };
+        double[] bo = { -128, 369, 308, 10, 91.4, 33.5, -10, 30 };
+        double[] po = { 915, 365, 299, 10, -92.1, -32.2, 0, 800 };
         java.util.Hashtable bx = new java.util.Hashtable(), px2 = new java.util.Hashtable(), cx = new java.util.Hashtable();
         java.util.Vector rd = new java.util.Vector(); boolean anyRead = false;
         layoutText = layout;
@@ -410,8 +413,8 @@ public final class CockpitArt {
                 if (isR) { anyRead = true; if (kv.get("key") != null && spec((String) kv.get("key")) != null && rd.size() < 16) rd.addElement(kv); }
             }
         }
-        boost = ring(bo, bx, "boost", 10, 112, 136, 0, 208, 380, 0);
-        power = ring(po, px2, "hp", 100, 690, 136, 2, 600, 380, 2);
+        boost = ring(bo, bx, "boost", 10, 112, 136, 0, 205, 380, 0);
+        power = ring(po, px2, "hp", 100, 688, 136, 2, 587, 380, 2);
         // the centre: the G meter or any reading as a dial / big number / bar
         gx = (int) num((String) cx.get("cx"), gx); gy = (int) num((String) cx.get("cy"), gy); gr = (int) Math.max(10, num((String) cx.get("r"), gr));
         double fu = num((String) cx.get("full"), gFull); if (fu > 0) gFull = fu;
@@ -443,7 +446,7 @@ public final class CockpitArt {
         }
         built = false;
     }
-    /** "status=0", "status 1", "status on=0 x=400 y=362" */
+    /** "status=0", "status 1", "status on=0 x=400 y=336" */
     private void statusRow(String el, java.util.StringTokenizer t) {
         if (el.startsWith("status=")) status = !"0".equals(el.substring(7).trim());
         while (t.hasMoreTokens()) {
@@ -937,7 +940,7 @@ public final class CockpitArt {
             text(px, r.size == 1 ? 3 : r.size == 3 ? 1 : 2, valText(r.key, v, metric), r.x, r.y, r.col, r.al);
         }
         String mode = m.mode();
-        if (mode != null && mode.length() > 0) text(px, 3, mode, 400, 334, RED, 1);   // the drive select mode
+        if (mode != null && mode.length() > 0) text(px, 3, mode, 400, MODE_Y, RED, 1);   // the drive select mode
         if (!live) text(px, 3, "waiting for the DS1", 400, 196, st.label, 1);
         if (status && live) statusLine(m, metric);
     }

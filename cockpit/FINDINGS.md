@@ -156,3 +156,55 @@ Nothing was copied.
 - `/mnt/app/eso/hmi/fonts/AudiTypeSemiExt_93_100_v22_high_2.ttf` (277,700 B)
 - `/mnt/app/eso/hmi/fonts/AudiTypeSemiExtBold_93_100_v11_high_3.ttf` (206,020 B)
 - Same names and sizes on K3341, K3324 and K3663.
+
+## 10. Why the image displayable never reaches the cluster (car test + decompile, 2026-12-20)
+Car (S6, K3341): `createImageDisplayable` answers 0 and display 4 switches to context 70, but the cluster shows only its empty grid.
+
+K3341 `displaymanager` (from mifs-stage2), decompiled with Ghidra 12.1.3:
+- `switchContext` hands the cluster encoder (`CMOSTEncoderInterface`) one content displayable. `reconfigureEncoder` (0x129d38) takes its width and height from it.
+- The encoder only runs while the update rate is above 0 and the MOST connection is up (`process`, 0x12a480). At rate 0 it waits and drops the connection.
+- Each frame, `process` calls 0x10a43c on the displayable. It reads a buffer count (+0x10), the current buffer (+0x14) and a buffer table (+0x24, 0x14 bytes per entry). The result goes straight to `NvVideoStreamEncoderEncodeFrame` (0x143bb0) as the surface. That layout belongs to client stream/window displayables.
+- `createImageDisplayable` (0x119b14) makes a 0x18-byte bitmap object (vtable, type 5, did, GL texture, width, height) and adds it to the same displayable list (0x10b66c). The picture exists only as a GL texture for the display manager's own compositor.
+- So with an image displayable as the content, 0x10a43c reads width and height as the buffer fields and returns a word from past the end of the object. The encoder never gets our pixels, and gets a bogus surface while the rate is above 0.
+
+**Conclusion:** option A (and B) cannot feed the cluster. The cluster needs a displayable with client buffers, made by a native program (option C).
+
+## 11. How a native client window becomes a displayable (decompile, 2026-12-20)
+K3341 `displaymanager`, Ghidra 12.1.3. KD property ids from the QNX 6.5 SDP `KD/kd.h`.
+- The display manager is the NV window and stream manager (`kdManageWindowsNV` / `kdManageStreamsNV`, 0x15e90c). It accepts every client window (`kdAcceptClientWindowNV`, 0x15ee64). There is no list of allowed clients. Each window gets a 0x180-byte displayable object (0x10b4fc): id at +8 (starts at -1), buffer count +0x10, current buffer +0x14, buffer table +0x18 (0x14 bytes per entry; up to 16). The cluster encoder reads exactly this layout (FINDINGS section 10).
+- Window property events (0x15e588):
+  - `KD_WINDOWPROPERTY_CAPTION` (69): the caption is read as text (at most 64 bytes) and `atoi` gives the displayable id. 0 is logged as a warning, -1 is ignored. Then the displays that use that id are refreshed (0x109f5c).
+  - `KD_WINDOWPROPERTY_SIZE` (66): the buffers are released and the new size is stored (0x10a8b8).
+- So a native program on the MMX needs:
+  1. `kdCreateWindow` + `eglCreateWindowSurface`.
+  2. The caption set to the displayable id in decimal, for example "99", after `kdRealizeWindow` so the property-change event fires.
+  3. The cluster window's size (`dmdt gd` shows the stock 33).
+  4. Frames drawn with GLES2 and `eglSwapBuffers`.
+
+  The Java side then does what `DisplayableOutput` already does: `declareContexts` {id}, `switchContext(ctx, 4, session)`, `setUpdateRate(4, fps)`.
+- This is the MHI2 (Tegra, OpenKODE) counterpart of MHI2Q's QNX Screen `ID_STRING` (kamgurgul/mib2q-carplay, docs/re/firmware/display-manager.md).
+- Build: a QNX 6.5 armle-v7 cross toolchain with EGL/GLES2/KD headers (for example luka-dev/qnx65-armv7-toolchain). Link against the unit's own libKD/libEGL/libGLESv2.
+
+## 12. Car proof: a native client window reaches the cluster (S6, K3341, 2026-12-20)
+- **Proven:** a test client built with the toolchain (an 800x298 KD window, caption "98", GLES2 colour bars and a moving square at 10 fps) shows live on the cluster's map area after `dmdt dc 70 98` and `dmdt sc 4 70`. `dmdt sc 4 73` gives the map back.
+- **Size matters:** the stock `loadandshowimage` window (800x480, displayable -2) shows on the main screen through stock context -9 = {-2}, but on the cluster only gives the grid with "Offroad". The grid is drawn by the cluster when no usable video arrives, not a frozen frame. 800x298 works.
+- **Stream ID:** with `nv_video_pid` unset in `displaymanager.json`, the encoder uses the fixed PID 0x11 for every displayable (config parser 0x13c964, default 0), so the displayable id does not matter to the cluster.
+- **Linking:** the unit's libKD/libEGL/libGLESv2 have no section headers (taken from the IFS), so GNU ld cannot use them. Link against stub libraries with the same SONAMEs and exports; on the car the real libraries load. The SDK's own libKD is the generic QNX one (needs libiow, SONAME libKD.so.1) and must not be used.
+- **dmdt on the car:** `gc`, `dc`, `sc`, `sb` work from a shell (`LD_LIBRARY_PATH=/eso/lib:/armle/lib:/root/lib-target IPL_CONFIG_DIR=/etc/eso/production`). `gs`, `gd` and `ts` print nothing and write no file. `sb 0` did not return the main screen to the HMI; after our client exited, the main screen stayed blank until the MENU key made the HMI switch again. Context 0 = {16} alone did not bring it back either.
+- **Helper:** `oemu-cluster` (cockpit/native) fed 800x480 RGB565 pictures on stdin, scaled into its 800x298 window keeping the proportions: the cluster shows the whole picture, all four edges visible (the cluster's own labels such as "Offroad" are drawn on top). That scaled picture is small (about 500x298).
+- **Visible shape** (ruler picture, 800x298 window, lines every 50 px): the whole window is drawn, but the physical tachometer and speedometer rings in front of the screen cover its sides, more towards the bottom. Visible x range: about 20..780 at y 0, 70..730 at y 50, 114..690 at y 100, 143..652 at y 150, 158..640 at y 200, 170..630 at y 250. The cluster's own separator line and trip panel start at about y 290; its road-name box ("Offroad") covers about x 300..460, y 245..298.
+- That matches the renderer's RS7 fit (`CockpitArt.TACH`, `SPEEDO`: rows 97..384 of the 800x480 picture): the tachometer circle, moved up 97 rows, crosses x 103 at y 50, 144 at y 150 and 165 at y 250. So the output sends rows 97..394 1:1 (`Config.cropY`).
+- **Arc fit:** a joint circle fit to the ruler edges (one radius, both sides) puts the rings' visible edges at centres x -136 and 936, row 375 of the 800x480 picture, radius 307 (rms 2 px); the window is centred between them. The right arc follows the speedometer at 10 px out (car-confirmed). On the left, candidate arcs judged by eye were inconclusive (the rings sit in front of the screen, so their edge depends on the viewpoint). Final fit: the cockpit drawn black on white, photographed from the driver's side. Per photo row the white gap between the screen edge and the arc was measured and divided by the arc's own photo width (10 screen px), giving the gap in screen px; raw photo px mislead, as the scale changes along the arc. Right: 5.7 px, even. A left arc at centre x -128, radius 312 (fitted in photo px) gave 5 px at the top and 9 px at the bottom. The left ring edge fitted in screen px is centre x -136.5, row 375, radius 307 (rms 0.5 px): the mirror of the right one. A left arc as that mirror (centre x -136, radius 318) matched the right within 1 px, but on a centred photo both gaps still widened from 6 px mid-way to 8-9 px at the ends: the rings curve more than circles about row 375. Fitted freely (centre and radius, rms 0.6 px), the visible edges are: tachometer centre (-128, 369) r 297, speedometer (915, 365) r 288 (picture px; seen from the driver's seat, so parallax is included). The arcs are concentric with them, 6 px in: (-128, 369) r 308 and (915, 365) r 299, width 10, ends at rows 112 and 376.
+
+## 13. The road-name box ("Offroad") on the cluster (firmware + car, 2026-12-21)
+- The navigation sends the street to the cluster in `ClusterService.setKombiStreetInformation`: `DSIKOMONavInfo.setCurrentStreet(lastCurrentStreet)`. `updateCurrentStreet` calls it on every position update, changed or not. The interface sits in `Navigation.getInstance().getDSIKOMOManager()` (`getDSIKOMONavInfo` / `setDSIKOMONavInfo`).
+- "Offroad" is not in the HMI (lsd.jxe, lang_data.zip, locale.zip): the cluster draws it for an empty street.
+- Sending our own text directly only works until the navigation's next update (the box cycled blank / "Offroad"). Putting a filter in front of the interface (`StreetFilter`) holds it: steady.
+- Texts tried (car): " ", U+200B, U+00A0, U+FEFF, U+3000 and a tab draw a blank box; "" draws "Offroad"; NUL draws underscores. Nothing hides the box.
+- `setCapabilities` (the navigation sends {true, true}): {false, true}, {true, false}, {false, false} change nothing visible.
+- `setRgSelect` (the navigation's `viewModeToRgMode`: RGI 0, KDK 1, COMPASS 2, MAP 3): 0 and 4 keep the box, 1 blanks the whole cluster window, 2 flickers once and keeps the box.
+- mib-cluster-map (GPL-3.0, read for the idea only) lists hiding this label as "no way found so far" (their #126, #178).
+- Result: the cockpit shows a blank box (`Config.street = " "`) and keeps its own text above it.
+- Layout around it: the G meter is radius 84 at row 203 (was 88 at 204) and the drive mode baseline row 318, so in styles with a face and chrome rim the mode text clears the rim by about 5 px and the status line by about 7 px (it overlapped the rim by 3 px; car photo 2026-12-21).
+- Where the street goes (car + strings, 2026-12-21): the provider of `dsi.komonavinfo.DSIKOMONavInfo` is not on the MMX: only the client (`/mnt/app/eso/lib/factories/libdsikomonavinfoproxy.so`) is. It runs on the RCC (`/net/rcc/usr/apps/MIBRoot`, classes `CDSIKOMONavInfoSA`, `CKomonavinfoPresCtrl`), which sends to the cluster over MOST, FBlock 0xCD. Each setter is sent only when its value changes ("parameter is not changed"), which explains why only changes reach the cluster although the navigation resends every update. `setCapabilities` is turned into a bit mask (`mCapabilMask`, its size logged) before sending; we only ever sent 2-entry lists.
+- Decompiled (`MIBRoot` copied off the car with `ssh mmx 'cat /net/rcc/usr/apps/MIBRoot'`; Ghidra headless with `firmware/tools/ghidra_scripts/DumpByStrings.java` and the needles `Komonav:,mCapabilMask`, 2026-12-21): the capabilities mask has 2 bits only, `c[0] | (c[1] ? 2 : 0)`; entries past the second are ignored. A null or empty list sets the mask to 0xFF and sends the cluster a MOST error (op type 0xF, code 0x20) for that function instead of a status (op type 0xC). The street is sent the same way: an error until the first `setCurrentStreet`, then a status with the text after every one, also for ""; nothing reachable from DSI turns it back into an error. So the one state not tried is the capabilities error (an empty list).

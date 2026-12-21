@@ -12,8 +12,8 @@ import com.realslow7.oemunlocker.data.*;
 
 /** DS1 gauges on the virtual cockpit (v42; now on the cockpit team's output, no player of anyone else).
  *  A CockpitData over the DS1 live values (+ the DS1 alert line, + the drive select mode from data.DriveMode), drawn by
- *  the cockpit team's CockpitArt and handed to their CockpitOutput (DisplayableOutput: a stock-DSI displayable on the
- *  cluster) at cockpit.conf FPS while the gauges are on and the DS1 sends. Off, or no DS1 data for STALE_MS: out.stop()
+ *  the cockpit team's CockpitArt and handed to their CockpitOutput (DisplayableOutput: our native helper's window,
+ *  switched onto the cluster) at cockpit.conf FPS while the gauges are on and the DS1 sends. Off, or no DS1 data for STALE_MS: out.stop()
  *  (the navigation map gets its window back).
  *  Config: conf/cockpit.conf (installed: COCKPIT_GAUGES, COCKPIT_STYLE, FPS), the toggle and style picked on the DS1
  *  page in state/cockpit.conf (same keys; state wins). Log: core.Log channel "cockpit". */
@@ -204,7 +204,7 @@ public final class Ds1Cockpit {
         log("style " + art.style().name);
         Ds1 d = Ds1.instance;
         DisplayableOutput.Config cfg = new DisplayableOutput.Config();
-        cfg.maxFps = fps;
+        cfg.maxFps = cfg.updateRate = fps;
         CockpitOutput out = new DisplayableOutput(d == null ? null : d.context(), cfg, new CockpitOutput.Log() { public void log(String line) { Ds1Cockpit.log(line); } });
         out.start();
         state = "on";
@@ -258,6 +258,7 @@ public final class Ds1Cockpit {
                     out.frame(art.px, CockpitArt.W, CockpitArt.H);
                     sentFrames++;
                     state = out.state();
+                    if (state.startsWith("failed")) return state;   // loop() tries again later
                 }
                 next += period;
                 long sl = next - System.currentTimeMillis();
