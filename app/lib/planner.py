@@ -280,6 +280,7 @@ ART_DIR = os.path.join(paths.SHARED, "art")
 TILE_PICS = (8702, 8703, 8704)
 ART = {"oemu-ds1_tile_%d.png" % n: os.path.join(ART_DIR, "ds1_tile_%d.png" % n) for n in TILE_PICS}
 ART["oemu-ds1ui.html"] = os.path.join(paths.UNIT, "src", "com", "realslow7", "oemunlocker", "ds1", "ds1ui.html")   # v109
+ART["oemu-cluster"] = os.path.join(paths.COCKPIT, "native", "out", "oemu-cluster")
 WLC = "/mnt/app/eso/hmi/lsd/WizardLayoutConfigurations/"
 TWINS = (("mainGroups7NoOnline.wlc", "mainGroups8.wlc"),
          ("mainGroups6NoTelNoOnline.wlc", "mainGroups7NoTel.wlc"),
@@ -399,6 +400,9 @@ def menu_tile_changes(prof, status):
 # firmware fonts (cockpit/tools/mkfont.py, needs Pillow). Without them the runtime draws with its built-in PlainFont.
 COCKPIT_FONTS = ("AudiTypeSemiExt_93_100_v22_high_2.ttf", "AudiTypeSemiExtBold_93_100_v11_high_3.ttf")
 COCKPIT_FONT_TARGET = "/mnt/app/eso/oemunlocker/cockpit_font.bin"
+# The native helper that puts the pictures on the cluster (cockpit/native, built by its build.sh; DisplayableOutput.HELPER).
+COCKPIT_HELPER = ART["oemu-cluster"]
+COCKPIT_HELPER_TARGET = "/mnt/app/eso/oemunlocker/oemu-cluster"
 
 
 def cockpit_font_changes(prof, st):
@@ -619,6 +623,13 @@ def translate(prof, app_changes, stock_texts, fw_dir, hmi_dir=None):
             more, why_not = cockpit_font_changes(prof, _worst([s for _, s in ck]))
             out += more
             skipped += why_not
+            what = {"id": "cockpit-helper", "title": "Cockpit cluster helper (native)", "kind": "file"}
+            if os.path.isfile(COCKPIT_HELPER):
+                out.append(dict(what, mod="cockpit", hw_status=_worst([s for _, s in ck]),
+                                inputs={"file": "assets/oemu-cluster", "target": COCKPIT_HELPER_TARGET, "mode": "755"}))
+            else:
+                skipped.append((what, "cockpit/native/out/oemu-cluster is not built (cockpit/native/build.sh); "
+                                      "without it the gauges never reach the cluster"))
         d1 = [(c, s) for c, s in runtime if c["kind"] == "ds1_app"]
         if d1 and os.path.isfile(DS1_PAGE):               # v109: the page as a unit file (served before the jar copy)
             out.append({"id": "ds1-page", "title": "DS1 page (latest, as a unit file)", "kind": "file", "mod": "ds1_app",

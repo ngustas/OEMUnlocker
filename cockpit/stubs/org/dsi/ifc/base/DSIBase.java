@@ -4,5 +4,7 @@ public interface DSIBase {
     void setNotification(int[] attributes, DSIListener l);
     void setNotification(int attribute, DSIListener l);
     void setNotification(DSIListener l);
+    void clearNotification(int[] attributes, DSIListener l);
+    void clearNotification(int attribute, DSIListener l);
     void clearNotification(DSIListener l);
 }

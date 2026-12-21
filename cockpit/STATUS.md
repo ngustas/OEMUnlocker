@@ -2,7 +2,7 @@
 
 OEMUnlocker — (c) Realslow.7 — 7.wolslaeR
 
-**Nothing in this area has been tested on a car.** Every "works" below means on the PC, or read from the firmware.
+**Car-tested 2026-12-20 (S6, K3341), by hand over SSH:** our native helper's window shows live on the cluster (FINDINGS 12). The full gauges path (card install, Java output driving the helper) is not car-tested yet.
 
 ## Done
 - **FINDINGS:**
@@ -13,18 +13,19 @@ OEMUnlocker — (c) Realslow.7 — 7.wolslaeR
   - Contexts 73/74/75 on display 4, session 9876; context 70 is free (proven).
 - **Renderer ported** to `com.realslow7.oemunlocker.cockpit`. Pixels identical to the old Ds1CockpitArt on 320 pictures. H.264 bytes identical apart from the added SEI (it carries MARK).
 - **Font:** `cockpit_font.bin` removed from the source tree. `tools/mkfont.py` builds it from the car's own firmware fonts (output byte-identical to the old file on K3341). The built-in `PlainFont` is the fallback.
-- **Output code:** `CockpitOutput`, `DisplayableOutput` (options A/B), `BmpFrame` (round-trip max diff 0), `Dmdt`. All Java 1.2 class files.
+- **Output code:** `CockpitOutput`, `DisplayableOutput` (option C: drives the native helper), `Dmdt` (fallback switch). All Java 1.2 class files.
+- **Cluster fit (car 2026-12-21):** the picture is cropped 1:1 to the window, the arcs are concentric with the physical rings, an even 6 px in (fitted on photos of a black-on-white picture, FINDINGS 12), the G meter, drive mode and status line clear each other and sit above the road-name box, which shows blank while the gauges show (`StreetFilter`, FINDINGS 13). Hiding the box itself: open, the RCC side is being decompiled (FINDINGS 13).
+- **Native helper:** `native/oemu-cluster` (QNX 6.5 armv7, 13.6 KB), built in Docker against stubs of the unit's own libraries; installed by the plan as `/mnt/app/eso/oemunlocker/oemu-cluster` (755).
 - **PC tools:** `build.sh` (FONT_DIR / none), `Preview`, `check_stream.py`, `sb_patch.py`, `mkfont.py`. Decode check 11/11 PASS with each font, worst PSNR at least 38.7 dB, exact YUV parser 0 bytes different.
 
 ## Assumed (needs a car)
-- A DT_BACKGROUND image displayable is drawn when it is in a display-4 context.
-- Response arguments are (did, result) in some order, with 0 = ok. The code accepts either order.
+- ~~A DT_BACKGROUND image displayable is drawn when it is in a display-4 context.~~ **Disproved** (car 2026-12-20 + decompile, FINDINGS section 10): the cluster encoder reads client buffers, and an image displayable has none.
 - `activeContext` arguments are (context, display, session).
-- The fps reachable with one 1.15 MB BMP per frame (target 5).
+- The fps reachable through the helper (target 5; the helper alone took 1 picture/s in the test).
 - The navigation's update rate stays above 0 while the NAV tab shows.
 - `declareContexts` with one context adds or replaces only that context, not the whole table. If not, set `dmdtContexts = true`.
-- Displayable id 99 is accepted.
-- The window size: the layout is fitted to the RS7's 800x480 picture; the A7 C7.5 window 33 is 800x298 (*upstream doc*).
+- Displayable id 99 is accepted (98 was, by hand).
+- ~~The window size~~ **Proven:** 800x298 works, 800x480 gives the grid. The output sends rows 97..394 of the 800x480 picture 1:1 (the band the art is fitted to); the visible shape and the physical rings were measured with a ruler picture (FINDINGS 12).
 
 - **In the export (2026-12-06):** the app offers "Cockpit gauges" (with the DS1 app) as `BUILT_UNTESTED`
   (`mod.cockpit_own_path`); no READY file gate any more. A card with it carries `oemu_runtime.jar` (Ds1Cockpit +
@@ -34,14 +35,8 @@ OEMUnlocker — (c) Realslow.7 — 7.wolslaeR
 - Old-system cards (third-party player, not ours): cockpit gauges work on the RS7, S6 and S7 (user 2026-12-06).
 
 ## In progress / next
-- A car test of our own path (section 7 of DESIGN).
-
-## Blocked
-- A car test (section 7 of DESIGN).
+- A car test of the card with the helper (section 7 of DESIGN).
 
 ## Contract questions
-- **Resolved:** frame files in /tmp are allowed (at most 2, about 2.5 MB, deleted on stop).
+- **Resolved:** no frame files any more; the pictures go through the helper's stdin.
 - **Resolved:** `cockpit_font.bin` is never shipped; it is built per car.
-
-## Needs approval
-- Only if options A and B fail: use of the existing WSL Docker image `qnx65-armv7-toolchain:8.5` for a native option C. No download.

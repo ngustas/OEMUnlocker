@@ -4,7 +4,6 @@ package com.realslow7.oemunlocker.cockpit.output;
 import org.dsi.ifc.displaymanagement.DSIDisplayManagement;
 import org.dsi.ifc.displaymanagement.DSIDisplayManagementListener;
 import org.dsi.ifc.displaymanagement.DisplayContext;
-import org.dsi.ifc.global.ResourceLocator;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
 import org.osgi.framework.ServiceRegistration;
@@ -12,28 +11,26 @@ import org.osgi.util.tracker.ServiceTracker;
 import org.osgi.util.tracker.ServiceTrackerCustomizer;
 
 /**
- * Cockpit output through STOCK facilities only (see FINDINGS): the stock displaymanager shows an image file as a
- * displayable (DSI createImageDisplayable / requestUpdateImageDisplayable), we put that displayable alone in our own
- * context and switch display 4 (the cluster's H.264-over-MOST display) to it. The displaymanager encodes and sends it;
- * the navigation's map context (73) is switched back on stop.
+ * Cockpit output on the cluster (FINDINGS 11, 12; proven on a car 2026-12-20): our native helper oemu-cluster
+ * (cockpit/native) opens an OpenKODE client window captioned with our displayable id, the size of the cluster's map
+ * window. We put that displayable alone in our own context and switch display 4 (the cluster's H.264-over-MOST display)
+ * to it; the display manager encodes what the helper draws. The navigation's map context (73) is switched back on stop.
  *
- * Sequence: tracker finds DSIDisplayManagement -> first frame written to file A -> createImageDisplayable(A, did)
- *   -> (response or timeout) declareContexts([ctx = {did}]) -> switchContext(ctx, 4, session) -> showing.
- * Each new frame: write the other file (B/A alternately, write to .tmp then rename) -> requestUpdateImageDisplayable;
- * the next update waits for its response or UPDATE_TIMEOUT_MS, and at most maxFps per second.
- * If the navigation switches display 4 to its own context while we show, policy "yield" pauses (no more updates)
- * and "hold" switches back at most once every 2 s.
- *
- * Unproven on a car: response argument order/values, 
- * whether a DT_BACKGROUND image displayable composes inside a display-4 context, and the refresh rate reached.
- * Every decision point logs, so one car log answers these.
+ * Sequence: tracker finds DSIDisplayManagement -> first frame: start the helper (picture size = frame size), wait for its
+ *   "ready" line -> declareContexts([ctx = {did}]) -> switchContext(ctx, 4, session) -> setUpdateRate -> showing.
+ * Each new frame, at most maxFps per second: rows cropY.. of the picture as RGB565 to the helper's stdin, shown 1:1.
+ * While we show, the cluster's road-name box gets Config.street through StreetFilter (a blank box, FINDINGS 13).
+ * If the navigation switches display 4 to its own context while we show, policy "yield" pauses (no more frames)
+ * and "hold" switches back at most once every 2 s. Stop: context, rate and street back, the helper's stdin closed.
  */
 public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCustomizer, DSIDisplayManagementListener, Runnable {
     public static final int DISPLAY_CLUSTER = 4;          // GfxStreamController: DisplaySwitchContextCommand(ctx, 4, 9876)
     public static final int CONTEXT_NAV_MAP = 73;         // DisplayManagerMIBHigh.defineContexts: 73 = [33]
+    public static final String HELPER = "/mnt/app/eso/oemunlocker/oemu-cluster";   // the plan puts it there (planner.py)
     static final String DSI_NAME = "org.dsi.ifc.displaymanagement.DSIDisplayManagement";
     static final String LISTENER_NAME = "org.dsi.ifc.displaymanagement.DSIDisplayManagementListener";
-    static final long RESPONSE_TIMEOUT_MS = 1500, UPDATE_TIMEOUT_MS = 1000, HOLD_RETRY_MS = 2000;
+    static final long STREET_MS = 2000;                   // StreetFilter re-checked (the navigation may get a new interface)
+    static final long HOLD_RETRY_MS = 2000, READY_TIMEOUT_MS = 5000, HELPER_END_MS = 2000;
 
     /** Settings; the unit runtime fills them from its config file (unit/CONFIG_FORMATS.md). */
     public static final class Config {
@@ -43,15 +40,20 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
         public int session = 7071;
         public int restoreContext = CONTEXT_NAV_MAP;   // used when no other context was seen on display 4
         public int maxFps = 5;
-        public String dir = "/tmp";
+        public int width = 800, height = 298; // the window: the cluster's map window (800x480 only gives the grid)
+        public int cropY = 97;                // the picture row at the window's top: rows cropY.. shown 1:1 (the art is fitted
+                                              // to that, FINDINGS 12); -1 = the whole picture scaled into the window
+        public String helper = HELPER;
         public boolean hold = false;          // false = yield to the navigation
         public boolean dmdtContexts = false;  // true = declare/switch with the stock dmdt instead of DSI
+        public int updateRate = 5;            // cluster encoder fps set after our switch (stock nav sets 10/1/0); 0 = leave it
+        public String street = " ";           // the road-name box's text while we show (" " = a blank box, the
+                                              // least there is: FINDINGS 13); null = the navigation's street
     }
 
     private final BundleContext bc;
     private final Config cfg;
     private final Log log;
-    private final BmpFrame bmp = new BmpFrame();
     private final Object lock = new Object();
 
     private ServiceTracker tracker;
@@ -59,13 +61,18 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     private DSIDisplayManagement dm;
     private Thread worker;
 
-    private int[] pending; private int pw, ph;      // newest frame not yet written
+    private int[] pending; private int pw, ph;      // newest frame not yet sent
     private String state = "idle";
-    private boolean running, created, showing, paused, filePrefix, gotCreate, gotUpdate;
-    private int createResult = Integer.MIN_VALUE, updateResult;
+    private boolean running, showing, paused, ready;
     private int foreignContext = -1;                // last non-ours context seen on our display
     private long lastHold;
-    private int fileNo;
+    private volatile int stockRate = -1;            // display's encoder rate before our switch (getUpdateRate), -1 = unknown
+    private boolean rateSet;
+    private Process helper;
+    private java.io.OutputStream toHelper;
+    private int hw, hh;                             // picture size the helper was started with
+    private byte[] buf;
+    private long lastStreet; private String sentStreet;   // the road-name text we last sent
 
     public DisplayableOutput(BundleContext bc, Config cfg, Log log) {
         this.bc = bc; this.cfg = cfg == null ? new Config() : cfg; this.log = log;
@@ -104,7 +111,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     public void stop() {
         Thread w;
         synchronized (lock) {
-            if (!running) return;
+            if (!running && helper == null) return;
             running = false; w = worker; lock.notifyAll();
         }
         try { if (w != null) w.join(3000); } catch (InterruptedException e) {}
@@ -116,10 +123,15 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
                 else d.switchContext(back, cfg.display, cfg.session);
                 log("gave display " + cfg.display + " back to context " + back);
             }
-            if (created && d != null) d.destroyImageDisplayable(cfg.displayableId);
+            if (rateSet && !paused && d != null) {            // paused: the navigation took display back with its own rate
+                int r = stockRate >= 0 ? stockRate : 10;  // unknown: stock CombiMapController's full rate
+                d.setUpdateRate(cfg.display, r);
+                log("update rate on display " + cfg.display + " back to " + r);
+            }
         } catch (Throwable t) { log("stop: " + t); }
-        showing = false; created = false;
-        for (int i = 0; i < 2; i++) { new java.io.File(file(i)).delete(); new java.io.File(file(i) + ".tmp").delete(); }
+        if (sentStreet != null) log("street back to the navigation's " + StreetFilter.text(null));
+        rateSet = false; showing = false; sentStreet = null; lastStreet = 0;
+        endHelper();
         try { if (tracker != null) tracker.close(); } catch (Throwable t) {}
         try { if (listenerReg != null) listenerReg.unregister(); } catch (Throwable t) {}
         synchronized (lock) { if (!state.startsWith("failed")) state = "stopped"; }
@@ -139,40 +151,84 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
             }
             last = System.currentTimeMillis();
             try {
-                String path = write(f, w, h);
-                if (!created) create(path);
-                else update(path);
+                int y0 = 0;
+                if (cfg.cropY >= 0 && w == cfg.width && h > cfg.height) { y0 = Math.min(cfg.cropY, h - cfg.height); h = cfg.height; }
+                if (helper == null) {
+                    if (!startHelper(w, h)) return;
+                    show();
+                }
+                if (w != hw || h != hh) continue;          // the helper's texture has the first frame's size
+                send(f, y0 * w, w * h);
+                if (showing && last - lastStreet >= STREET_MS) street();
             } catch (Throwable t) { fail("frame: " + t); return; }
         }
     }
 
-    private String write(int[] f, int w, int h) throws java.io.IOException {
-        fileNo ^= 1;
-        String path = file(fileNo);
-        byte[] b = bmp.encode(f, w, h);
-        java.io.File tmp = new java.io.File(path + ".tmp");
-        java.io.FileOutputStream o = new java.io.FileOutputStream(tmp);
-        try { o.write(b, 0, bmp.length()); } finally { o.close(); }
-        java.io.File dst = new java.io.File(path);
-        dst.delete();
-        if (!tmp.renameTo(dst)) throw new java.io.IOException("rename " + tmp);
-        return path;
+    private boolean startHelper(int w, int h) throws java.io.IOException {
+        dm.getUpdateRate(cfg.display);                    // answered in getUpdateRateResult while the helper starts
+        String[] cmd = { cfg.helper, String.valueOf(cfg.displayableId), String.valueOf(cfg.width), String.valueOf(cfg.height),
+                         String.valueOf(w), String.valueOf(h) };
+        log(cfg.helper + " " + cmd[1] + " " + cmd[2] + " " + cmd[3] + " " + cmd[4] + " " + cmd[5]);
+        final Process p = helper = Runtime.getRuntime().exec(cmd);
+        toHelper = new java.io.BufferedOutputStream(p.getOutputStream(), 65536);
+        hw = w; hh = h;
+        buf = new byte[w * h * 2];
+        Thread r = new Thread(new Runnable() { public void run() { readHelper(p); } }, "oemu-cockpit-helper");
+        r.setDaemon(true);
+        r.start();
+        long end = System.currentTimeMillis() + READY_TIMEOUT_MS;
+        synchronized (lock) {
+            while (running && !ready && helper == p) {
+                long left = end - System.currentTimeMillis();
+                if (left <= 0) break;
+                waitLock(left);
+            }
+            if (ready) return true;
+        }
+        if (running) fail(cfg.helper + " not ready in " + READY_TIMEOUT_MS + " ms");
+        return false;
     }
 
-    private void create(String path) {
-        int[] forms = { 0 };                           // plain absolute path: displaymanager has no file:// handling (no '://' string)
-        for (int i = 0; i < forms.length && running; i++) {
-            filePrefix = forms[i] == 1;
-            synchronized (lock) { gotCreate = false; createResult = Integer.MIN_VALUE; }
-            log("createImageDisplayable(" + url(path) + ", " + cfg.displayableId + ")");
-            dm.createImageDisplayable(new ResourceLocator(url(path)), cfg.displayableId);
-            boolean answered = awaitFlag(true, RESPONSE_TIMEOUT_MS);
-            int r; synchronized (lock) { r = createResult; }
-            log("create response: " + (answered ? String.valueOf(r) : "none in " + RESPONSE_TIMEOUT_MS + " ms"));
-            if (!answered || r == 0) { created = true; break; }   // no answer: go on and judge by activeContext
+    /** the helper's output to our log; its "ready" line lets the switch go ahead */
+    private void readHelper(Process p) {
+        try {
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "ISO-8859-1"));
+            for (String s; (s = in.readLine()) != null; ) {
+                log(s);
+                if (s.startsWith("oemu-cluster: ready")) synchronized (lock) { ready = true; lock.notifyAll(); }
+            }
+        } catch (Throwable t) {}
+        synchronized (lock) {
+            if (helper == p && running) { state = "failed: " + cfg.helper + " ended"; running = false; }
+            lock.notifyAll();
         }
-        if (!created) { fail("image displayable refused"); return; }
-        show();
+    }
+
+    /** n pixels from f[off], 0xRRGGBB -> RGB565, little-endian */
+    private void send(int[] f, int off, int n) throws java.io.IOException {
+        byte[] b = buf;
+        for (int i = off, j = 0, e = off + n; i < e; i++) {
+            int p = f[i];
+            int v = (p >> 8) & 0xf800 | (p >> 5) & 0x07e0 | (p >> 3) & 0x001f;
+            b[j++] = (byte) v;
+            b[j++] = (byte) (v >> 8);
+        }
+        toHelper.write(b, 0, n * 2);
+        toHelper.flush();
+    }
+
+    /** stdin closed: the helper ends by itself; killed if it has not after HELPER_END_MS */
+    private void endHelper() {
+        Process p = helper;
+        helper = null;
+        if (p == null) return;
+        try { toHelper.close(); } catch (Throwable t) {}
+        for (long end = System.currentTimeMillis() + HELPER_END_MS; System.currentTimeMillis() < end; ) {
+            try { log(cfg.helper + " ended " + p.exitValue()); return; }
+            catch (IllegalThreadStateException e) { try { Thread.sleep(100); } catch (InterruptedException x) {} }
+        }
+        p.destroy();
+        log(cfg.helper + " killed");
     }
 
     private void show() {
@@ -184,38 +240,29 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
             dm.declareContexts(new DisplayContext[] { new DisplayContext(cfg.context, dids) });
             dm.switchContext(cfg.context, cfg.display, cfg.session);
         }
+        if (cfg.updateRate > 0) {
+            dm.setUpdateRate(cfg.display, cfg.updateRate);
+            rateSet = true;
+            log("update rate on display " + cfg.display + " set to " + cfg.updateRate);
+        }
         showing = true;
         synchronized (lock) { state = "showing"; }
         log("context " + cfg.context + " = {" + cfg.displayableId + "} on display " + cfg.display);
     }
 
-    private void update(String path) {
-        synchronized (lock) { gotUpdate = false; }
-        dm.requestUpdateImageDisplayable(new ResourceLocator(url(path)), cfg.displayableId);
-        awaitFlag(false, UPDATE_TIMEOUT_MS);
-        synchronized (lock) { if (gotUpdate && updateResult != 0) log("update response " + updateResult); }
-    }
-
-    private boolean awaitFlag(boolean create, long ms) {
-        long end = System.currentTimeMillis() + ms;
-        synchronized (lock) {
-            while (running && !(create ? gotCreate : gotUpdate)) {
-                long left = end - System.currentTimeMillis();
-                if (left <= 0) return false;
-                waitLock(left);
-            }
-            return create ? gotCreate : gotUpdate;
-        }
+    /** the road-name text (Config.street), re-sent every STREET_MS in case the navigation got a new interface */
+    private void street() {
+        lastStreet = System.currentTimeMillis();
+        String s = cfg.street;
+        if (s == null) return;
+        String err = StreetFilter.text(s);
+        if (!s.equals(sentStreet)) log("street \"" + s + "\" " + err);
+        sentStreet = s;
     }
 
     private void waitLock(long ms) { try { lock.wait(ms); } catch (InterruptedException e) {} }
-    private String file(int n) { return cfg.dir + "/oemu_cockpit_" + n + ".bmp"; }
-    private String url(String path) { return filePrefix ? "file://" + path : path; }
     private void log(String s) { if (log != null) try { log.log("cockpit: " + s); } catch (Throwable t) {} }
     private void fail(String why) { log(why); synchronized (lock) { state = "failed: " + why; running = false; lock.notifyAll(); } }
-
-    /** responses carry (displayable, result) in an order not yet seen on a car: take the other one when one matches */
-    private int resultOf(int a, int b) { return a == cfg.displayableId ? b : b == cfg.displayableId ? a : b; }
 
     // ---------------------------------------------------------------- ServiceTrackerCustomizer
     public Object addingService(ServiceReference r) {
@@ -231,16 +278,10 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     }
     public void modifiedService(ServiceReference r, Object s) {}
     public void removedService(ServiceReference r, Object s) {
-        synchronized (lock) { if (s == dm) { dm = null; created = false; showing = false; state = "waiting"; } }
+        synchronized (lock) { if (s == dm) { dm = null; showing = false; state = "waiting"; } }
     }
 
     // ---------------------------------------------------------------- DSIDisplayManagementListener (used parts)
-    public void createImageDisplayableResponse(int a, int b) {
-        synchronized (lock) { createResult = resultOf(a, b); gotCreate = true; lock.notifyAll(); }
-    }
-    public void requestUpdateImageDisplayableResponse(int a, int b) {
-        synchronized (lock) { updateResult = resultOf(a, b); gotUpdate = true; lock.notifyAll(); }
-    }
     public void activeContext(int context, int display, int session) {
         if (display != cfg.display) return;
         if (context == cfg.context) { log("display " + display + " shows our context"); return; }
@@ -255,10 +296,17 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
             synchronized (lock) { paused = true; state = "paused"; }
         }
     }
-    public void destroyImageDisplayableResponse(int a, int b) { log("destroy response " + a + "," + b); }
     public void asyncException(int a, String b, int c) { log("asyncException " + a + " " + b + " " + c); }
+    public void setUpdateRateResult(int a, int b) { log("setUpdateRate result " + a + "," + b); }
+    public void getUpdateRateResult(int a, int b) {           // (display, rate) assumed; either order accepted
+        log("update rate " + a + "," + b);
+        if (!rateSet) stockRate = a == cfg.display ? b : a;
+    }
 
     // ---------------------------------------------------------------- DSIDisplayManagementListener (unused)
+    public void createImageDisplayableResponse(int a, int b) {}
+    public void requestUpdateImageDisplayableResponse(int a, int b) {}
+    public void destroyImageDisplayableResponse(int a, int b) {}
     public void getExtents(int a, int b, int c) {}
     public void fadeStarted(int a, int b) {}
     public void fadeComplete(int a, int b) {}
@@ -271,12 +319,10 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     public void lockDisplayResult(int a) {}
     public void unlockDisplayResult(int a) {}
     public void setCroppingResult(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k) {}
-    public void getDisplayableInfo(int a, int b, int c) { log("displayable info " + a + "," + b + "," + c); }
+    public void getDisplayableInfo(int a, int b, int c) {}
     public void takeScreenshotOnExternalStorageResult(int a, int b, String c) {}
     public void setDisplayTypeResult(int a, int b) {}
     public void getDisplayTypeResult(int a, int b) {}
-    public void setUpdateRateResult(int a, int b) {}
-    public void getUpdateRateResult(int a, int b) {}
     public void startComponentResult(int a, int b, int c, int d) {}
     public void stopComponentResult(int a, int b, int c, int d) {}
     public void setAnnotationDataResponse(int a, int b) {}

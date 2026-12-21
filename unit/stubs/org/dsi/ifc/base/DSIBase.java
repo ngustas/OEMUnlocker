@@ -3,5 +3,7 @@ public interface DSIBase {
   void setNotification(int[] a, DSIListener l);
   void setNotification(int a, DSIListener l);
   void setNotification(DSIListener l);
+  void clearNotification(int[] a, DSIListener l);
+  void clearNotification(int a, DSIListener l);
   void clearNotification(DSIListener l);
 }
