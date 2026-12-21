@@ -100,7 +100,7 @@ works through the event filter and is unaffected.
   Our screens use only the free ranges in section 9.
 - Heap: the S6 had 232 KB free while the DS1 page loaded. Features are created lazily, only when `features.conf`
   has them, and there are no big static buffers at class load.
-- ESC is NOT_POSSIBLE: `rsfocus` only sets the drive profile (+ DS1 page).
+- ESC is NOT_POSSIBLE: `rsfocus` only sets the drive profile (+ DS1 page, cockpit gauges on).
 
 ### 3.6 Car app (Customize Car, DS1 page)
 `hmi.CarFactory extends CarScreenFactory`: the DS1 page and Customize Car pages; `Boot.car(smmList)` adds their states

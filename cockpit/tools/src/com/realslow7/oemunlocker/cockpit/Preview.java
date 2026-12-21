@@ -46,9 +46,8 @@ public final class Preview {
         double t = k / 4.0;
         m.put("boost", -5 + 30 * t); m.put("tgt", 22); m.put("hp", 120 + 520 * t); m.put("tq", 150 + 480 * t);
         m.put("lam", 0.98 - 0.18 * t); m.put("iat", 85 + 10 * t); m.put("eth", 32); m.put("knk", -1.5 * t);
-        m.put("lat", 0.9 * Math.sin(k)); m.put("lon", 0.6 * Math.cos(k)); m.put("mps", 2); m.put("oil", 190 + 20 * t);
+        m.put("lat", 0.9 * Math.sin(k)); m.put("lon", 0.6 * Math.cos(k)); m.put("mps", 2); m.put("oil", 190 + 20 * t); m.put("cool", 195);
         if (k == 4) m.alert = "Knock limit";
-        if (k >= 1) m.mode = "RS Mode";
         return m;
     }
 

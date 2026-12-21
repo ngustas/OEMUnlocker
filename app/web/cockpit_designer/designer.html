@@ -1225,7 +1225,7 @@
     ckReads(ck).forEach(function(r, i){ var val = v[r.key]; if (r.key == 'knk') val = Math.abs(val); if (holds(r.key)) val = hold('r' + i, val);
       var fs = r.size == 1 ? 16 : r.size == 3 ? 34 : 23, ly = r.y - (r.size == 1 ? 20 : r.size == 3 ? 38 : 28);
       txt(14, r.lab || ckAutoLabel(r.key), r.x, ly, '#9a9da3', r.al); txt(fs, ckValText(r.key, val), r.x, r.y, r.col ? '#' + r.col : '#f2f2f2', r.al); });
-    txt(16, 'Dynamic', 400, 318, '#e6201c', 1);
+    txt(16, 'Oil 212\u00b0F \u2022 Coolant 195\u00b0F', 400, 318, '#9a9da3', 1); txt(16, 'Peak 1.12 g \u2022 21.4 psi', 400, 336, '#9a9da3', 1);
     if (mask) {                                                   // only the usable display stays black (the rest = the page panel)
       var PANEL = '#141619', EDGE = '#3a3f47';
       c.save(); c.fillStyle = PANEL; c.beginPath(); c.rect(0, 0, 800, CK_TOP); c.rect(0, CK_BOT, 800, 480 - CK_BOT); c.fill();

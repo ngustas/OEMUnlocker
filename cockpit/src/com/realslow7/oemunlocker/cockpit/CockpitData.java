@@ -14,6 +14,4 @@ public interface CockpitData {
     boolean live();
     /** the alert line (drawn red in place of the status line), null or "" for none */
     String alert();
-    /** the drive select mode to show ("RS Mode", ...), null or "" for none */
-    String mode();
 }

@@ -12,9 +12,9 @@ package com.realslow7.oemunlocker.cockpit;
  *                   seg=<bars> num=0|1 nx ny na=0|1|2 (its number) lab=<text> lx ly la=0|1|2 (its name)
  *    gmeter | g | centre  cx cy r full  key=gs|<reading> style=gmeter|dial|number|bar col= lo hi lab=
  *    read  key=<reading> x y size=1|2|3 col= lab= al=0|1|2   (any read row replaces the default six; "read none" = none)
- *    status=0|1 (or "status 0|1", "status on=0|1 x= y=")   the status line "Map <n> . est. <hp> hp" at the bottom
+ *    status=0|1 (or "status 0|1", "status on=0|1 x= y=")   the two lines at the bottom: "Oil . Coolant" above "Peak g . boost"
  *                   (default on; the alert shows there in red instead). It draws only while the DS1 is live and sends
- *                   the map or the power; status=0 leaves it out.
+ *                   one of these values; status=0 leaves it out.
  *  Text values use '_' for a space. <reading> = a CockpitData key (the DS1 data keys), plus gg (combined g). */
 public final class CockpitArt {
     public static final int W = 800, H = 480;
@@ -367,8 +367,8 @@ public final class CockpitArt {
        a black-on-white picture from the driver's seat (FINDINGS 12): tachometer centre (-128, 369) r 297, speedometer
        (915, 365) r 288. The side arcs are concentric with them, 6 px in from the edge, ends at rows 112 and 376. */
     static final int LCOL = 240, RCOL = 554;
-    static final int MODE_Y = 318;                       // the drive select mode (baseline), between the G meter's rim and
-                                                         // the status line: clear of both with a face and chrome rim
+    static final int LINE = 18;                          // the temperature line's baseline this far above the status line's:
+                                                         // clear of the G meter's rim, also with a face and chrome rim
     static final long HOLD_MS = 5000;                     // peaks (arcs, hp, torque) hang 5 s
     static final int GX = 400, GY = 203, GR = 84;          // the G meter: centre, radius = 1.5 g
     static final double G_FULL = 1.5;
@@ -873,7 +873,7 @@ public final class CockpitArt {
     public String sig(CockpitData m, long now) {
         boolean metric = m.metric(), live = m.live();
         StringBuffer b = new StringBuffer(160);
-        b.append(live ? 'L' : 'w').append(now / 1000).append('|').append(m.mode()).append('|').append(m.alert()).append('|').append(metric);
+        b.append(live ? 'L' : 'w').append(now / 1000).append('|').append(m.alert()).append('|').append(metric);
         Ring[] rs = { boost, power };
         for (int i = 0; i < 2; i++) {
             Ring g = rs[i];
@@ -884,7 +884,7 @@ public final class CockpitArt {
         if (cStyle == C_GMETER) b.append("|g").append(fmt(get(m, "lat"), 2)).append(',').append(fmt(get(m, "lon"), 2));
         else { double v = get(m, cKey); b.append("|c").append(fmt(v, decOf(cKey, metric))); if (cRing != null && !Double.isNaN(v)) b.append('@').append(Math.round(cRing.f(toUs(cKey, Math.abs(v), metric)) * cRing.pxPerFrac)); }
         for (int i = 0; i < reads.length; i++) b.append('|').append(fmt(get(m, reads[i].key), decOf(reads[i].key, metric)));
-        if (status) b.append("|s").append(fmt(get(m, "mps"), 0)).append(',').append(fmt(get(m, "hp"), 0));
+        if (status) { String[] in = info(m, metric); for (int i = 0; i < in.length; i++) b.append("|s").append(in[i]); }
         return b.toString();
     }
 
@@ -939,25 +939,46 @@ public final class CockpitArt {
             if (holds(r.key)) v = r.hold.at(v, now);
             text(px, r.size == 1 ? 3 : r.size == 3 ? 1 : 2, valText(r.key, v, metric), r.x, r.y, r.col, r.al);
         }
-        String mode = m.mode();
-        if (mode != null && mode.length() > 0) text(px, 3, mode, 400, MODE_Y, RED, 1);   // the drive select mode
+        peakG = max(peakG, get(m, "gg")); peakBoost = max(peakBoost, get(m, "boost"));
         if (!live) text(px, 3, "waiting for the DS1", 400, 196, st.label, 1);
         if (status && live) statusLine(m, metric);
     }
 
-    /** "Map 2 . est. 512 hp" (the label colour, the dot drawn), or the alert in red; nothing without values */
+    /** two lines: "Oil 212°F . Coolant 195°F" above "Peak 1.12 g . 21.4 psi" (the lower one the alert instead, red), in the
+     *  label colour, the dots drawn; a part with no value is left out */
     void statusLine(CockpitData m, boolean metric) {
+        String[] in = info(m, metric);
+        pair(in[0], in[1], sx, sy - LINE, st.label);
         String a = m.alert();
-        if (a != null && a.length() > 0) { text(px, 3, a, sx, sy, RED, 1); return; }
-        double mp = get(m, "mps"), hp = get(m, "hp");
-        String l = Double.isNaN(mp) ? null : new StringBuffer("Map ").append(Math.round(mp)).toString();
-        String r = Double.isNaN(hp) ? null : new StringBuffer("est. ").append(fmt(hp, 0)).append(metric ? " kW" : " hp").toString();
+        if (a != null && a.length() > 0) text(px, 3, a, sx, sy, RED, 1); else pair(in[2], in[3], sx, sy, st.label);
+    }
+
+    /** "l . r" centred on x (the dot drawn), or the one of them there is */
+    void pair(String l, String r, int x, int y, int col) {
         if (l == null && r == null) return;
-        if (l == null || r == null) { text(px, 3, l != null ? l : r, sx, sy, st.label, 1); return; }
+        if (l == null || r == null) { text(px, 3, l != null ? l : r, x, y, col, 1); return; }
         Font f = fonts[Math.min(3, fonts.length - 1)];
-        int wl = f.width(l), gap = 16, x0 = sx - (wl + gap + f.width(r)) / 2;
-        text(px, 3, l, x0, sy, st.label, 0);
-        dot(px, x0 + wl + gap / 2.0, sy - 5, 1.8, st.label, 1f);
-        text(px, 3, r, x0 + wl + gap, sy, st.label, 0);
+        int wl = f.width(l), gap = 16, x0 = x - (wl + gap + f.width(r)) / 2;
+        text(px, 3, l, x0, y, col, 0);
+        dot(px, x0 + wl + gap / 2.0, y - 5, 1.8, col, 1f);
+        text(px, 3, r, x0 + wl + gap, y, col, 0);
+    }
+
+    private double peakG = Double.NaN, peakBoost = Double.NaN;   // since the renderer started (the MMI's start)
+    /** pre + the value as text (+ ' ' + unit); null without a value */
+    static String join(String pre, String key, double v, String unit, boolean metric) {
+        if (Double.isNaN(v)) return null;
+        StringBuffer b = new StringBuffer(pre).append(valText(key, v, metric));
+        return unit.length() > 0 ? b.append(' ').append(unit).toString() : b.toString();
+    }
+    static double max(double a, double b) { return Double.isNaN(a) ? b : Double.isNaN(b) ? a : Math.max(a, b); }
+
+    /** { oil, coolant, peak g, peak boost } as the two lines show them (null: no value); the peaks so far, this reading
+     *  included */
+    String[] info(CockpitData m, boolean metric) {
+        double g = max(peakG, get(m, "gg"));
+        return new String[] { join("Oil ", "oil", get(m, "oil"), "", metric), join("Coolant ", "cool", get(m, "cool"), "", metric),
+                              join("Peak ", "gg", g, "g", metric),
+                              join(Double.isNaN(g) ? "Peak " : "", "boost", max(peakBoost, get(m, "boost")), unitOf("boost", metric), metric) };
     }
 }

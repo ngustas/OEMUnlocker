@@ -7,6 +7,7 @@ package com.realslow7.oemunlocker.cockpit.output;
  *   CockpitOutput out = new DisplayableOutput(bundleContext, config, log);
  *   out.start();                    // once; non-blocking; takes the cluster NAV window when the first frame is shown
  *   out.frame(argb, 800, 480);      // any rate; the output keeps only the newest picture and paces itself
+ *   out.street("Dynamic");          // the cluster's road-name box while we show (null: the configured text)
  *   out.state();                    // "idle", "waiting", "showing", "paused", "failed: ...", "stopped"
  *   out.stop();                     // gives the window back to the navigation map and removes our files
  * </pre>
@@ -15,6 +16,7 @@ package com.realslow7.oemunlocker.cockpit.output;
 public interface CockpitOutput {
     void start();
     void frame(int[] rgb, int width, int height);
+    void street(String text);
     String state();
     void stop();
 
