@@ -20,8 +20,8 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  *   "ready" line -> declareContexts([ctx = {did}]) -> switchContext(ctx, 4, session) -> setUpdateRate -> showing.
  * Each new frame, at most maxFps per second: rows cropY.. of the picture as RGB565 to the helper's stdin, shown 1:1.
  * While we show, the cluster's road-name box gets street(text), else Config.street, through StreetFilter (FINDINGS 13).
- * If the navigation switches display 4 to its own context while we show, policy "yield" pauses (no more frames)
- * and "hold" switches back at most once every 2 s. Stop: context, rate and street back, the helper's stdin closed.
+ * If the navigation switches display 4 to its own context while we show, policy "hold" (the default) switches back
+ * at most once every 2 s until ours shows again; "yield" pauses (no more frames). Stop: context, rate and street back, the helper's stdin closed.
  */
 public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCustomizer, DSIDisplayManagementListener, Runnable {
     public static final int DISPLAY_CLUSTER = 4;          // GfxStreamController: DisplaySwitchContextCommand(ctx, 4, 9876)
@@ -44,7 +44,8 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
         public int cropY = 97;                // the picture row at the window's top: rows cropY.. shown 1:1 (the art is fitted
                                               // to that, FINDINGS 12); -1 = the whole picture scaled into the window
         public String helper = HELPER;
-        public boolean hold = false;          // false = yield to the navigation
+        public boolean hold = true;           // true = take the window back from the navigation (at most every 2 s, while
+                                              // it is not ours); false = yield: pause until stopped
         public boolean dmdtContexts = false;  // true = declare/switch with the stock dmdt instead of DSI
         public int updateRate = 5;            // cluster encoder fps set after our switch (stock nav sets 10/1/0); 0 = leave it
         public String street = " ";           // the road-name box's text while we show (" " = a blank box, the
@@ -65,7 +66,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     private String state = "idle";
     private boolean running, showing, paused, ready;
     private int foreignContext = -1;                // last non-ours context seen on our display
-    private long lastHold;
+    private long lastHold; private volatile boolean lost;   // hold: the navigation has the window
     private volatile int stockRate = -1;            // display's encoder rate before our switch (getUpdateRate), -1 = unknown
     private boolean rateSet;
     private Process helper;
@@ -161,6 +162,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
                 if (w != hw || h != hh) continue;          // the helper's texture has the first frame's size
                 send(f, y0 * w, w * h);
                 if (showing) street();
+                if (lost) retake();
             } catch (Throwable t) { fail("frame: " + t); return; }
         }
     }
@@ -289,17 +291,20 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     // ---------------------------------------------------------------- DSIDisplayManagementListener (used parts)
     public void activeContext(int context, int display, int session) {
         if (display != cfg.display) return;
-        if (context == cfg.context) { log("display " + display + " shows our context"); return; }
+        if (context == cfg.context) { lost = false; log("display " + display + " shows our context"); return; }
         foreignContext = context;
         if (!showing) return;
         log("display " + display + " switched to context " + context + " (session " + session + ")");
-        if (cfg.hold) {
-            long now = System.currentTimeMillis();
-            DSIDisplayManagement d = dm;
-            if (now - lastHold > HOLD_RETRY_MS && d != null) { lastHold = now; d.switchContext(cfg.context, cfg.display, cfg.session); }
-        } else {
+        if (cfg.hold) { lost = true; retake(); }
+        else {
             synchronized (lock) { paused = true; state = "paused"; }
         }
+    }
+    /** hold: switch the window back to ours, at most every HOLD_RETRY_MS (the worker retries with each frame) */
+    private void retake() {
+        long now = System.currentTimeMillis();
+        DSIDisplayManagement d = dm;
+        if (now - lastHold > HOLD_RETRY_MS && d != null) { lastHold = now; log("taking display " + cfg.display + " back"); d.switchContext(cfg.context, cfg.display, cfg.session); }
     }
     public void asyncException(int a, String b, int c) { log("asyncException " + a + " " + b + " " + c); }
     public void setUpdateRateResult(int a, int b) { log("setUpdateRate result " + a + "," + b); }
