@@ -38,7 +38,7 @@ out.stop();                        // display 4 back (last nav context seen, els
 2. First frame: `getUpdateRate(4)`, then start `/mnt/app/eso/oemunlocker/oemu-cluster 99 800 298 <frame w> <frame h>` and wait for its `ready` line (5 s).
 3. `declareContexts([70 = {99}])`, `switchContext(70, 4, 7071)`, `setUpdateRate(4, updateRate)`.
 4. Each new frame: rows `cropY` (97) to 394 of the 800x480 picture, as RGB565, to the helper's stdin; shown 1:1. The art's arcs are fitted to that band, so they sit just inside the physical rings (FINDINGS 12). `cropY = -1` sends the whole picture, which the helper scales into the window keeping the proportions.
-5. Every 2 s while showing: the road-name box gets `street` (" ", a blank box) through `StreetFilter`, a filter we put in front of the navigation's `DSIKOMONavInfo` (FINDINGS 13). No way to hide the box has been found so far.
+5. While showing: the road-name box gets the text `street(text)` gives (the DS1 cockpit: the drive mode), else `Config.street` (" ", a blank box), through `StreetFilter`, at once when it changes and again every 2 s, a filter we put in front of the navigation's `DSIKOMONavInfo` (FINDINGS 13). No way to hide the box has been found so far.
 6. `stop()`: context, rate and the navigation's street back, the helper's stdin closed (it ends; killed after 2 s).
 
 **`activeContext(ctx, 4, session)`** with a context that is not ours:

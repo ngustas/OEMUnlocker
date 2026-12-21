@@ -602,11 +602,13 @@ public final class Touch extends BaseJobFilter {
         } catch (Throwable t) { log("star key repost: " + t); }
     }
 
-    /** RS Focus: drive select RS Mode (Individual) and the Dyno Spectrum page (ESC: not possible from the MMI, audit) */
+    /** RS Focus: drive select RS Mode (Individual), the Dyno Spectrum page and the cockpit gauges on (never off) (ESC:
+     *  not possible from the MMI, audit) */
     public void rsFocus() {
         log("RS Focus");
         if (popups) Ds1Popup.show(hmi, "RS Focus");
         if (rsProfile > 0) driveSelect(rsProfile);
+        if (Features.ds1Cockpit() && !Ds1Cockpit.enabled) new Thread(new Runnable() { public void run() { Ds1Cockpit.set(true); } }, "oemu-rsfocus-cockpit").start();
         try {
             Ds1.method(hmi, "fireSMEvent", new Class[] { Integer.TYPE, Integer.TYPE }).invoke(hmi, new Object[] { new Integer(0), new Integer(Ds1Menu.EVENT) });
             log("RS Focus: Dyno Spectrum (event " + Ds1Menu.EVENT + ")");

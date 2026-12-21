@@ -19,7 +19,7 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * Sequence: tracker finds DSIDisplayManagement -> first frame: start the helper (picture size = frame size), wait for its
  *   "ready" line -> declareContexts([ctx = {did}]) -> switchContext(ctx, 4, session) -> setUpdateRate -> showing.
  * Each new frame, at most maxFps per second: rows cropY.. of the picture as RGB565 to the helper's stdin, shown 1:1.
- * While we show, the cluster's road-name box gets Config.street through StreetFilter (a blank box, FINDINGS 13).
+ * While we show, the cluster's road-name box gets street(text), else Config.street, through StreetFilter (FINDINGS 13).
  * If the navigation switches display 4 to its own context while we show, policy "yield" pauses (no more frames)
  * and "hold" switches back at most once every 2 s. Stop: context, rate and street back, the helper's stdin closed.
  */
@@ -73,6 +73,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     private int hw, hh;                             // picture size the helper was started with
     private byte[] buf;
     private long lastStreet; private String sentStreet;   // the road-name text we last sent
+    private volatile String boxText;                     // street(text); null = Config.street
 
     public DisplayableOutput(BundleContext bc, Config cfg, Log log) {
         this.bc = bc; this.cfg = cfg == null ? new Config() : cfg; this.log = log;
@@ -159,7 +160,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
                 }
                 if (w != hw || h != hh) continue;          // the helper's texture has the first frame's size
                 send(f, y0 * w, w * h);
-                if (showing && last - lastStreet >= STREET_MS) street();
+                if (showing) street();
             } catch (Throwable t) { fail("frame: " + t); return; }
         }
     }
@@ -250,11 +251,15 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
         log("context " + cfg.context + " = {" + cfg.displayableId + "} on display " + cfg.display);
     }
 
-    /** the road-name text (Config.street), re-sent every STREET_MS in case the navigation got a new interface */
-    private void street() {
-        lastStreet = System.currentTimeMillis();
-        String s = cfg.street;
-        if (s == null) return;
+    public void street(String text) { boxText = text == null || text.length() == 0 ? null : text; if (showing) street(); }   // "" = "Offroad"
+
+    /** the road-name text (street(text), else Config.street): at once when it changes, else re-sent every STREET_MS in
+     *  case the navigation got a new interface */
+    private synchronized void street() {
+        String s = boxText != null ? boxText : cfg.street;
+        long now = System.currentTimeMillis();
+        if (s == null || s.equals(sentStreet) && now - lastStreet < STREET_MS) return;
+        lastStreet = now;
         String err = StreetFilter.text(s);
         if (!s.equals(sentStreet)) log("street \"" + s + "\" " + err);
         sentStreet = s;

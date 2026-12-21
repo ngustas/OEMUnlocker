@@ -86,7 +86,7 @@ Installed: `conf/touchpad.conf` (the plan's choices). On the car: Setup MMI > "T
 | `none` | the key/field does nothing | always |
 | `efficiency` `comfort` `auto` `dynamic` `individual` | drive select profile 5 / 1 / 2 / 3 / 7 | always |
 | `nextmode` | next drive-select profile in the order Efficiency, Comfort, Auto, Dynamic, Individual (unknown current = Comfort) | always |
-| `rsfocus` | profile `RS_FOCUS_PROFILE` + opens the DS1 page if `DS1_APP` (ESC is NOT_POSSIBLE on these cars, audit; no ESC request) | always |
+| `rsfocus` | profile `RS_FOCUS_PROFILE` + opens the DS1 page if `DS1_APP` + turns the cockpit gauges on if `DS1_COCKPIT` (never off) (ESC is NOT_POSSIBLE on these cars, audit; no ESC request) | always |
 | `ds1page` | open the Dyno Spectrum page | `DS1_APP` |
 | `cockpit` | DS1 gauges on the cockpit on/off | `DS1_COCKPIT` |
 | `logging` | DS1 logging on/off | `DS1_APP` |
