@@ -25,7 +25,7 @@ What option C needs from the car:
 ```java
 CockpitArt art = CockpitArt.load(layoutText, "/mnt/app/eso/oemunlocker/cockpit_font.bin"); // file missing -> PlainFont
 DisplayableOutput.Config c = new DisplayableOutput.Config();   // did 99, context 70, display 4, session 7071, maxFps 5,
-                                                               // window 800x298, cropY 97, restoreContext 73, hold false, updateRate 5, street " "
+                                                               // window 800x298, cropY 97, restoreContext 73, hold true, updateRate 5, street " "
 CockpitOutput out = new DisplayableOutput(bundleContext, c, log);   // log = CockpitOutput.Log (unit decides if it writes)
 out.start();                       // non-blocking; tracks DSIDisplayManagement; takes the window at the first frame
 out.frame(rgb, 800, 480);          // any rate; keeps only the newest, paces itself (maxFps)
@@ -43,8 +43,8 @@ out.stop();                        // display 4 back (last nav context seen, els
 
 **`activeContext(ctx, 4, session)`** with a context that is not ours:
 - recorded for the restore;
-- with `hold = false` (default): pause (no more frames; the helper keeps the last one);
-- with `hold = true`: re-switch at most every 2 s.
+- with `hold = true` (default): switch back at most every 2 s (the worker retries with each frame) until ours shows again. The navigation takes the window back when its cluster map re-activates, e.g. when the cluster comes back to its navigation page, so the gauges return within about 2 s; the cluster map shows again only when the cockpit is stopped;
+- with `hold = false`: pause (no more frames; the helper keeps the last one) until stopped.
 
 ## 4. Files and processes on the unit
 - No frame files: the pictures go through the helper's stdin pipe (about 0.77 MB per 800x480 frame).
