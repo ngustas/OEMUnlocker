@@ -36,6 +36,7 @@ OEMUnlocker — (c) Realslow.7 — 7.wolslaeR
 
 ## In progress / next
 - A car test of the card with the helper (section 7 of DESIGN).
+- Later (user 2026-12-22): our own text in the cluster's navigation tab instead of the compass, e.g. the DS1 map ("MAP 1"). The call is known and works parked (FINDINGS 13); still needed: keep the MMI from writing the compass back while the gauges are on, and give it back when they go off.
 
 ## Contract questions
 - **Resolved:** no frame files any more; the pictures go through the helper's stdin.
