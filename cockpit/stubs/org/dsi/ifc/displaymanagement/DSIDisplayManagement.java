@@ -8,6 +8,7 @@ public interface DSIDisplayManagement extends org.dsi.ifc.base.DSIBase {
     void getDisplayableInfo(int a, int b);
     void setUpdateRate(int display, int rate);
     void getUpdateRate(int display);
+    void setDisplayType(int display, int type);
     void createImageDisplayable(ResourceLocator r, int displayableId);
     void requestUpdateImageDisplayable(ResourceLocator r, int displayableId);
     void destroyImageDisplayable(int displayableId);

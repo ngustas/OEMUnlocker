@@ -6,7 +6,7 @@ package com.realslow7.oemunlocker.cockpit;
 public final class MapData implements CockpitData {
     public final java.util.Hashtable values = new java.util.Hashtable();
     public boolean metric, live = true;
-    public String alert;
+    public String alert, mode;
 
     public MapData() { }
     public MapData(java.util.Hashtable values, boolean metric, boolean live) {
@@ -24,4 +24,5 @@ public final class MapData implements CockpitData {
     public boolean metric() { return metric; }
     public boolean live() { return live; }
     public String alert() { return alert; }
+    public String mode() { return mode; }
 }

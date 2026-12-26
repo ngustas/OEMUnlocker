@@ -43,6 +43,8 @@ public final class CockpitArt {
     /** the status line (cockpit.txt status=0|1) and where its text centre / baseline sits */
     boolean status = true; int sx = SX, sy = SY;
     static final int SX = 400, SY = 336;                 // above the cluster's road-name box (rows 352..395)
+    static final int MODE_GAP = 33, MODE_ROW = 30;       // the drive mode's baseline under the centre gauge; the status
+                                                         // lines, unless the layout places them, make room for it
 
     // ---------------------------------------------------------------- the readings it knows (the DS1 page's SIDE)
     /** key, short name, US unit, metric unit, decimals, lo, hi (US), conversion to US: 0 none, 1 temp, 2 bar->psi,
@@ -873,7 +875,7 @@ public final class CockpitArt {
     public String sig(CockpitData m, long now) {
         boolean metric = m.metric(), live = m.live();
         StringBuffer b = new StringBuffer(160);
-        b.append(live ? 'L' : 'w').append(now / 1000).append('|').append(m.alert()).append('|').append(metric);
+        b.append(live ? 'L' : 'w').append(now / 1000).append('|').append(m.alert()).append('|').append(m.mode()).append('|').append(metric);
         Ring[] rs = { boost, power };
         for (int i = 0; i < 2; i++) {
             Ring g = rs[i];
@@ -941,16 +943,19 @@ public final class CockpitArt {
         }
         peakG = max(peakG, get(m, "gg")); peakBoost = max(peakBoost, get(m, "boost"));
         if (!live) text(px, 3, "waiting for the DS1", 400, 196, st.label, 1);
-        if (status && live) statusLine(m, metric);
+        String mode = m.mode();
+        boolean hasMode = mode != null && mode.length() > 0;
+        if (hasMode) text(px, 2, mode, gx, gy + gr + MODE_GAP, st.text, 1);
+        if (status && live) statusLine(m, metric, hasMode && sy == SY ? sy + MODE_ROW : sy);
     }
 
     /** two lines: "Oil 212°F . Coolant 195°F" above "Peak 1.12 g . 21.4 psi" (the lower one the alert instead, red), in the
      *  label colour, the dots drawn; a part with no value is left out */
-    void statusLine(CockpitData m, boolean metric) {
+    void statusLine(CockpitData m, boolean metric, int y) {
         String[] in = info(m, metric);
-        pair(in[0], in[1], sx, sy - LINE, st.label);
+        pair(in[0], in[1], sx, y - LINE, st.label);
         String a = m.alert();
-        if (a != null && a.length() > 0) text(px, 3, a, sx, sy, RED, 1); else pair(in[2], in[3], sx, sy, st.label);
+        if (a != null && a.length() > 0) text(px, 3, a, sx, y, RED, 1); else pair(in[2], in[3], sx, y, st.label);
     }
 
     /** "l . r" centred on x (the dot drawn), or the one of them there is */

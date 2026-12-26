@@ -11,7 +11,7 @@ runtime, whatever the old jar's status was.
   from conf/carlook_menu.conf, made by the builder's carlook recipe "menu"); car/CustomizePage stays a skeleton (the
   old drive-select menu). Jar 215 classes, v46.
 - `build_jar.py` → `out/OEMUnlocker.jar`: **198 classes, all Java 1.2 (v46), all in `com/realslow7/oemunlocker/`**
-  apart from the six stock-named activators (boot variant A, DESIGN 3.1/9). No constant-pool string names cluster-map
+  apart from the six stock-named activators (boot variant A, DESIGN 3.1/9) and the navigation's `DSIKOMOManager` (cockpit/FINDINGS 13). No constant-pool string names cluster-map
   (`clustermap`, `ClusterMap`, `gal_dualscreen`, `stream-player`, `libgal_hook`, …). Compiled against stubs ONLY.
   Includes the cockpit team's `cockpit/src` package. Header line checked in every source file.
 - `run_tests.py`: PC tests `test/PagesModelTest.java` (pages.json rules) and `test/PagesIdsTest.java` (id assignment and

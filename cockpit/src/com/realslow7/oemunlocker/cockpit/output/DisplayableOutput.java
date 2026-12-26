@@ -19,7 +19,7 @@ import org.osgi.util.tracker.ServiceTrackerCustomizer;
  * Sequence: tracker finds DSIDisplayManagement -> first frame: start the helper (picture size = frame size), wait for its
  *   "ready" line -> declareContexts([ctx = {did}]) -> switchContext(ctx, 4, session) -> setUpdateRate -> showing.
  * Each new frame, at most maxFps per second: rows cropY.. of the picture as RGB565 to the helper's stdin, shown 1:1.
- * While we show, the cluster's road-name box gets street(text), else Config.street, through StreetFilter (FINDINGS 13).
+ * While we show, the cluster's road-name box, if it has one, gets street(text), else Config.street (StreetFilter, FINDINGS 13).
  * If the navigation switches display 4 to its own context while we show, policy "hold" (the default) switches back
  * at most once every 2 s until ours shows again; "yield" pauses (no more frames). Stop: context, rate and street back, the helper's stdin closed.
  */
@@ -29,7 +29,6 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     public static final String HELPER = "/mnt/app/eso/oemunlocker/oemu-cluster";   // the plan puts it there (planner.py)
     static final String DSI_NAME = "org.dsi.ifc.displaymanagement.DSIDisplayManagement";
     static final String LISTENER_NAME = "org.dsi.ifc.displaymanagement.DSIDisplayManagementListener";
-    static final long STREET_MS = 2000;                   // StreetFilter re-checked (the navigation may get a new interface)
     static final long HOLD_RETRY_MS = 2000, READY_TIMEOUT_MS = 5000, HELPER_END_MS = 2000;
 
     /** Settings; the unit runtime fills them from its config file (unit/CONFIG_FORMATS.md). */
@@ -73,7 +72,7 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
     private java.io.OutputStream toHelper;
     private int hw, hh;                             // picture size the helper was started with
     private byte[] buf;
-    private long lastStreet; private String sentStreet;   // the road-name text we last sent
+    private String sentStreet;                      // the road-name text we last sent
     private volatile String boxText;                     // street(text); null = Config.street
 
     public DisplayableOutput(BundleContext bc, Config cfg, Log log) {
@@ -131,8 +130,8 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
                 log("update rate on display " + cfg.display + " back to " + r);
             }
         } catch (Throwable t) { log("stop: " + t); }
-        if (sentStreet != null) log("street back to the navigation's " + StreetFilter.text(null));
-        rateSet = false; showing = false; sentStreet = null; lastStreet = 0;
+        StreetFilter.text(null);
+        rateSet = false; showing = false; sentStreet = null;
         endHelper();
         try { if (tracker != null) tracker.close(); } catch (Throwable t) {}
         try { if (listenerReg != null) listenerReg.unregister(); } catch (Throwable t) {}
@@ -255,16 +254,12 @@ public final class DisplayableOutput implements CockpitOutput, ServiceTrackerCus
 
     public void street(String text) { boxText = text == null || text.length() == 0 ? null : text; if (showing) street(); }   // "" = "Offroad"
 
-    /** the road-name text (street(text), else Config.street): at once when it changes, else re-sent every STREET_MS in
-     *  case the navigation got a new interface */
+    /** the road-name text (street(text), else Config.street), when it changes */
     private synchronized void street() {
         String s = boxText != null ? boxText : cfg.street;
-        long now = System.currentTimeMillis();
-        if (s == null || s.equals(sentStreet) && now - lastStreet < STREET_MS) return;
-        lastStreet = now;
-        String err = StreetFilter.text(s);
-        if (!s.equals(sentStreet)) log("street \"" + s + "\" " + err);
-        sentStreet = s;
+        if (s == null || s.equals(sentStreet)) return;
+        StreetFilter.text(sentStreet = s);
+        log("street \"" + s + "\"" + (StreetFilter.hidden() ? ", not sent: no box" : ""));
     }
 
     private void waitLock(long ms) { try { lock.wait(ms); } catch (InterruptedException e) {} }
