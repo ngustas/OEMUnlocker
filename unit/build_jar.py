@@ -31,10 +31,12 @@ STUBS = os.path.join(HERE, 'stubs')
 COCKPIT_SRC = os.path.join(HERE, '..', 'cockpit', 'src')
 COCKPIT_STUBS = os.path.join(HERE, '..', 'cockpit', 'stubs')
 RESOURCE_EXT = ('.bin', '.html')   # cockpit font, the DS1 page (ours). Third-party data (DTC table...) never goes in the jar
-# DESIGN.md 3.1 variant A: our own re-implementations of the six stock bundle activators, under their stock names, so
+# DESIGN.md 3.1 variant A: our own re-implementations of the six stock bundle activators and of the navigation's
+# cluster manager (cockpit/FINDINGS.md 13), under their stock names, so
 # LSDJAR (our jar before lsd.jxe on the boot class path) loads them instead of the stock ones. Nothing else may live
 # outside our package.
-SHADOW = {'de/audi/tghu/%s/%s/Activator.class' % (a, k) for a in ('system', 'settings', 'car') for k in ('sm', 'hmi')}
+SHADOW = {'de/audi/tghu/%s/%s/Activator.class' % (a, k) for a in ('system', 'settings', 'car') for k in ('sm', 'hmi')} | {
+    'de/audi/tghu/navi/app/cluster/DSIKOMOManager.class'}
 OUT_DIR = os.path.join(HERE, 'out')
 JAR = os.path.join(OUT_DIR, 'OEMUnlocker.jar')
 def _find_jdk_bin():
@@ -167,7 +169,7 @@ def verify(path=JAR):
     if problems:
         raise SystemExit('VERIFY FAILED\n  ' + '\n  '.join(sorted(set(problems))))
     sha = hashlib.sha256(open(path, 'rb').read()).hexdigest()
-    print(f'OK {path}: {n} classes, all version 46, all in {PKG} (+ the stock-named activators), no cluster-map reference; sha256 {sha}')
+    print(f'OK {path}: {n} classes, all version 46, all in {PKG} (+ the stock-named classes), no cluster-map reference; sha256 {sha}')
     return sha
 
 

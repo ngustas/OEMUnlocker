@@ -111,6 +111,9 @@ public final class Ds1Cockpit {
     /** v90: the style in use (the kept one, read once) */
     public static String style() { if (!confRead) { boolean on = readConf(); if (thread == null) enabled = on; } return styleName; }
 
+    /** the kept choice, for the navigation at the MMI start: on = no road-name box in the cluster (StreetFilter) */
+    public static boolean startsOn() { style(); return enabled; }
+
     /** the card folders that may hold extra styles */
     public static String[] styleDirs() { try { return Ds1Files.cardDirs(STYLE_SUB); } catch (Throwable t) { return new String[0]; } }
 
@@ -190,6 +193,7 @@ public final class Ds1Cockpit {
         public boolean metric() { return Ds1Live.metric; }
         public boolean live() { return live; }
         public String alert() { return alert; }
+        public String mode() { return StreetFilter.hidden() ? mode : null; }   // else the road-name box shows it
     }
 
     /** one run of the output; why it ended */
@@ -236,7 +240,7 @@ public final class Ds1Cockpit {
                 // v109: which view: 0 gauges, 1 launch timer, 2 Timers screen, 3 Dyno screen, 4 nothing to show
                 int scr = screen();
                 int view = lh ? 1 : !enabled ? 4 : scr == 1 ? 2 : scr == 2 ? 3 : lv ? 0 : 4;
-                out.street(view == 0 ? m.mode : null);             // the cluster's road-name box: the drive mode, else blank
+                out.street(view == 0 ? m.mode : null);             // the cluster's road-name box, if there is one: the drive mode, else blank
                 String sg;
                 if (view == 0) {
                     m.alert = Ds1Alerts.cockpitText(now);          // v73: the last DS1 alert, red, a few seconds

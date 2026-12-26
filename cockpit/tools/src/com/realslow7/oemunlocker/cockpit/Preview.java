@@ -42,7 +42,7 @@ public final class Preview {
     /** made-up readings for frame i (US units); frame 3 repeats frame 2 so the "nothing changed" path runs */
     static MapData readings(int i) {
         int k = i == 3 ? 2 : i;
-        MapData m = new MapData(); m.metric = false; m.live = true;
+        MapData m = new MapData(); m.metric = false; m.live = true; m.mode = i % 2 == 0 ? "Dynamic" : "Individual";
         double t = k / 4.0;
         m.put("boost", -5 + 30 * t); m.put("tgt", 22); m.put("hp", 120 + 520 * t); m.put("tq", 150 + 480 * t);
         m.put("lam", 0.98 - 0.18 * t); m.put("iat", 85 + 10 * t); m.put("eth", 32); m.put("knk", -1.5 * t);
