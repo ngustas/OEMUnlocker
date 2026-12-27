@@ -313,4 +313,7 @@ public final class Ds1Cockpit {
             metric ? pt[1] * 1.3558 : pt[1],
             Ds1Live.v("Com_aTrnvrs"), Ds1Live.v("Com_aLng") * 0.101971621 };   // v48: g (as the DS1 page's G meter)
     }
+
+    /** The navigation service can bind before the cockpit thread reads its settings. */
+    public static boolean startsOn() { style(); return enabled; }
 }

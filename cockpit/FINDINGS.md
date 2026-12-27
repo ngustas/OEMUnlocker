@@ -156,3 +156,11 @@ Nothing was copied.
 - `/mnt/app/eso/hmi/fonts/AudiTypeSemiExt_93_100_v22_high_2.ttf` (277,700 B)
 - `/mnt/app/eso/hmi/fonts/AudiTypeSemiExtBold_93_100_v11_high_3.ttf` (206,020 B)
 - Same names and sizes on K3341, K3324 and K3663.
+
+## 10. Hide the cluster road-name box ("Offroad")
+
+**Enable the cockpit gauges and restart the MMI.** The box stays hidden until the next MMI restart, even if navigation reconnects or you switch the gauges off. To restore the stock street display, restart the MMI with the gauges off.
+
+On the first navigation connection, `DSIKOMOManager` installs `StreetFilter` before the cluster receives any street information. It blocks `setCapabilities`, `setCurrentStreet`, `setTurnToStreet` and `setCityName`. All other navigation calls pass through.
+
+Verified on a parked S6 with K3341 and no active route.
